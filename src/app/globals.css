@@ -1,0 +1,1096 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.502);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* ================= doc-editor custom styles ================= */
+
+* {
+  font-family: "Cairo", "Segoe UI", Tahoma, sans-serif;
+}
+
+/* --- ورقة A4 البيضا في وضع التحرير — سطح أبيض واحد نضيف من غير أي حدود
+     ولا ظلال ولا زوايا — خلفية واحدة موحدة في كل البرنامج (طلب المستخدم:
+     «خلفية البرنامج واحده مش حدود جوه حدود») --- */
+.paper {
+  background: #ffffff;
+  color: #1a1a1a;
+  width: var(--paper-w, 794px);
+  position: relative;
+}
+
+/* --- تنسيق موحد: محتوى المحرر + صفحات الـ PDF الحقيقية --- */
+:is(.doc-content, .pdf-content) {
+  background: #ffffff;
+  color: #1a1a1a;
+  font-size: 17px;
+  line-height: 2;
+  outline: none;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+.doc-content {
+  padding: 40px 58px 72px 58px;
+  min-height: 930px;
+}
+.doc-content:focus {
+  outline: none;
+}
+:is(.doc-content, .pdf-content) h1 {
+  font-size: 30px;
+  font-weight: 800;
+  margin: 20px 0 12px;
+  line-height: 1.5;
+  color: #111111;
+}
+:is(.doc-content, .pdf-content) h2 {
+  font-size: 25px;
+  font-weight: 700;
+  margin: 18px 0 10px;
+  line-height: 1.5;
+  color: #222222;
+}
+:is(.doc-content, .pdf-content) h3 {
+  font-size: 21px;
+  font-weight: 700;
+  margin: 16px 0 8px;
+  line-height: 1.5;
+  color: #333333;
+}
+:is(.doc-content, .pdf-content) p {
+  margin: 0 0 12px;
+}
+:is(.doc-content, .pdf-content) ul,
+:is(.doc-content, .pdf-content) ol {
+  padding-inline-start: 34px;
+  margin: 8px 0 14px;
+}
+:is(.doc-content, .pdf-content) li {
+  margin-bottom: 8px;
+}
+:is(.doc-content, .pdf-content) blockquote {
+  border-inline-start: 4px solid #d4a017;
+  background: #fdf8ec;
+  padding: 10px 16px;
+  margin: 12px 0;
+  border-radius: 6px;
+  color: #5c4a12;
+}
+/* الصور نفسها من غير أي إطار أو ظل أو زوايا — بس الصورة نضيفة
+   (التحديد والمقابض بيظهروا بس لما تدوس على الصورة بالظبط) */
+:is(.doc-content, .pdf-content) img {
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0;
+}
+:is(.doc-content, .pdf-content) a {
+  color: #b45309;
+  text-decoration: underline;
+}
+:is(.doc-content, .pdf-content) table {
+  border-collapse: collapse;
+  margin: 12px 0;
+  width: 100%;
+}
+:is(.doc-content, .pdf-content) table td,
+:is(.doc-content, .pdf-content) table th {
+  border: 1px solid #d1d5db;
+  padding: 8px 12px;
+}
+
+/* empty-state placeholder اتشال بالكامل — المستخدم طلب شيل الكلام الرمادي الشفاف
+   اللي كان بيظهر في الورقة لما تكون فاضية — دلوقتي الورقة بتفضل نضيفة تمامًا */
+
+/* --- المعادلات المحوّلة (KaTeX) --- */
+.math-rendered {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+  cursor: pointer;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  padding: 0 3px;
+  border-radius: 4px;
+}
+.math-rendered:hover {
+  background: #fef3c7;
+  outline: 1px dashed #d4a017;
+}
+/* سطر فيه معادلة لوحدها بيفضل في جمب الكلام — مفيش توسيط، المعادلات inline زي الصورة المرجعية */
+.math-rendered .katex {
+  font-size: 1.18em;
+}
+
+/* --- خطوط فواصل الصفحات الحقيقية (مش بتتصور في الـ PDF) --- */
+/* شريط الفواصل وأرقام الصفحات (الخط المنقط + «صفحة 2، صفحة 3...») اتشال
+ * خالص من ورقة الكتابة — المستخدم طلب شيله نهائيًا */
+
+/* --- شريط العنوان والوقت والتاريخ (جزء من أول صفحة في الـ PDF) — مربع شيك صغير مش واخد مساحة --- */
+.doc-header {
+  display: flex;
+  justify-content: center;
+  padding: 14px 58px 4px;
+  background: #ffffff;
+}
+.dh-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  border: 1.5px solid #ecd9a0;
+  background: #fffdf6;
+  border-radius: 14px;
+  padding: 5px 16px;
+  box-shadow: 0 1px 5px rgba(212, 160, 23, 0.13);
+}
+.dh-title {
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: 14px;
+  font-weight: 800;
+  color: #18181b;
+  min-width: 70px;
+  max-width: 330px;
+  text-align: center;
+  padding: 0;
+  margin: 0;
+}
+.dh-title::placeholder {
+  color: #c2c6cc;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.dh-title:focus {
+  outline: none;
+}
+/* بيظهر وقت تصوير الـ PDF بس (html2canvas بيخرب قيمة الـ input) */
+.dh-title-display {
+  font-size: 14px;
+  font-weight: 800;
+  color: #18181b;
+  line-height: 1.55;
+  max-width: 330px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dh-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #d4a017;
+  flex-shrink: 0;
+}
+.dh-date {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #52525b;
+  white-space: nowrap;
+}
+.dh-time {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #b45309;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- صفحات A4 حقيقية (المعاينة والتنزيل) --- */
+#pdf-stage {
+  position: fixed;
+  top: 0;
+  left: -20000px;
+  width: var(--paper-w, 794px);
+  z-index: -1;
+  pointer-events: none;
+}
+.pdf-page {
+  width: var(--paper-w, 794px);
+  height: var(--paper-h, 1123px);
+  background: #ffffff;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-page > .doc-header {
+  flex-shrink: 0;
+}
+.pdf-page-inner {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 40px 58px 56px;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.pdf-content > * {
+  margin-top: 0 !important;
+  flex-shrink: 0;
+}
+.pdf-measure {
+  visibility: hidden;
+}
+/* فوتر «صفحة X من Y» اتشال خالص من الملف النهائي — الملف بيطلع من غير
+ * أي أرقام صفحات ولا شرايط تحت (المستخدم طلب صراحةً) */
+
+/* صور صفحات الـ PDF المرفوع جوه صفحات A4 الحقيقية */
+.pdf-page .pdf-img-wrap {
+  text-align: center;
+}
+.pdf-page .pdf-img-wrap > img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: calc(var(--paper-h, 1123px) - 193px);
+  height: auto;
+  margin: 0 auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+.pdf-page .pdf-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  direction: rtl;
+}
+.pdf-page .pdf-row .pdf-img-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pdf-page .pdf-row .pdf-img-wrap > img {
+  width: 100%;
+  max-width: 100%;
+  max-height: calc((var(--paper-h, 1123px) - 193px) * 0.6);
+  height: auto;
+  margin: 0;
+  object-fit: contain;
+}
+/* ملاحظات الكتابة بتبقى نص عادي في الـ PDF النهائي */
+.pdf-page .pdf-note {
+  min-height: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1.9;
+}
+/* الكتابة على صور الـ PDF بتفضل في نفس مكانها على الصورة — نص نضيف من غير
+ * المربع البنفسجي ولا زرار المسح — زي حبر مكتوب على الورقة بالظبط */
+.pdf-page .pdf-annot {
+  position: absolute;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  color: #1a1a1a;
+  font-size: 16px;
+  line-height: 1.8;
+}
+.pdf-page .pdf-annot-x {
+  display: none !important;
+}
+
+/* غلاف صفحة في نافذة المعاينة — content-visibility بيخلي 50+ صفحة سلسة من غير تهنيج */
+.pv-page-wrap {
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.14);
+  background: #ffffff;
+  content-visibility: auto;
+  contain-intrinsic-size: 794px 1123px;
+}
+
+/* --- صور متعددة: كل صورة لوحدها (img-block) / كل اتنين جنب بعض (img-row) --- */
+:is(.doc-content, .pdf-content) .img-block {
+  margin: 8px 0;
+}
+:is(.doc-content, .pdf-content) .img-block > img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  /* أقصى طول للصورة بيتدرج مع طول الورقة — نفس القاعدة في المحرر وصفحات الـ PDF */
+  max-height: calc(var(--paper-h, 1123px) - 203px);
+  margin: 0 auto;
+}
+:is(.doc-content, .pdf-content) .img-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  direction: rtl;
+  margin: 8px 0;
+}
+:is(.doc-content, .pdf-content) .img-row .img-cell {
+  flex: 1 1 0;
+  min-width: 0;
+}
+:is(.doc-content, .pdf-content) .img-row .img-cell > img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin: 0;
+}
+
+/* --- زرار مسح الصورة اللي بيظهر فوق الصورة لما الماوس يقف عليها —
+     شيك وفي مكان أحسن: واقف على راس الصورة يمين، كبير شوية وواضح --- */
+.img-del-btn {
+  position: absolute;
+  z-index: 40;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #ef4444, #dc2626);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow:
+    0 3px 12px rgba(220, 38, 38, 0.45),
+    0 1px 3px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.img-del-btn:hover {
+  background: linear-gradient(145deg, #dc2626, #b91c1c);
+  transform: scale(1.15);
+  box-shadow:
+    0 4px 16px rgba(220, 38, 38, 0.55),
+    0 1px 3px rgba(0, 0, 0, 0.2);
+}
+.img-del-btn:active {
+  transform: scale(0.95);
+}
+
+/* --- تحديد الصورة وتغيير مقاسها بالماوس --- */
+/* إطار التحديد + المقابض بإحداثيات الشاشة (fixed) عشان تفضل ملتصقة بأركان
+   الصورة مهما كان تقريب الورقة — والمقابض بتنسق العرض والطول بنفس النسبة */
+.img-sel-frame {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  border: 2px solid #7c3aed;
+  border-radius: 6px;
+}
+/* مقابض أكبر وشيك — إمساك أسهل وتحكم أدق في مقاس الصورة */
+.img-handle {
+  position: fixed;
+  z-index: 61;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 3px solid #7c3aed;
+  box-shadow: 0 1px 7px rgba(0, 0, 0, 0.32);
+  cursor: nwse-resize;
+  touch-action: none;
+  transition: transform 0.12s ease;
+}
+.img-handle:hover {
+  transform: scale(1.2);
+}
+/* منطقة نقر واسعة حوالين المقبض — حتى لو ضغطت جنبها بيشتغل برضه */
+.img-handle::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border-radius: 999px;
+}
+.img-handle-tr,
+.img-handle-bl {
+  cursor: nesw-resize;
+}
+/* زرار مسح الصورة المحددة — واقف فوق إطار التحديد (يمين أعلى) بنفس الشكل الشيك */
+.img-sel-del {
+  position: fixed;
+  z-index: 61;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #ef4444, #dc2626);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow:
+    0 3px 12px rgba(220, 38, 38, 0.45),
+    0 1px 3px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.img-sel-del:hover {
+  background: linear-gradient(145deg, #dc2626, #b91c1c);
+  transform: scale(1.12);
+}
+.img-sel-del:active {
+  transform: scale(0.95);
+}
+
+/* --- سحب الصور لنقلها من مكان لمكان --- */
+/* الصور الملصوقة الكيرسور عليها grab عشان تلمح إنها بتتسحب */
+.doc-content :is(.img-block, .img-cell) > img {
+  cursor: grab;
+}
+body.img-dragging,
+body.img-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+/* الصورة اللي بتتسحب بتقف شفافة شوية في مكانها */
+.img-drag-src {
+  opacity: 0.4;
+  outline: 2px dashed #7c3aed;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+/* شبح الصورة اللي بيتبع الماوس أثناء السحب */
+.img-drag-ghost {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  opacity: 0.88;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  border: 2px solid rgba(124, 58, 237, 0.6);
+  background: #fff;
+}
+.img-drag-ghost img {
+  display: block;
+  max-width: none;
+}
+/* الخط اللي بنوري بيه مكان النزول بالظبط */
+.img-drop-line {
+  position: fixed;
+  z-index: 199;
+  height: 3.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7c3aed, #c026d3);
+  box-shadow: 0 0 10px rgba(124, 58, 237, 0.65);
+  pointer-events: none;
+  display: none;
+}
+.img-drop-line::before {
+  content: "";
+  position: absolute;
+  right: -5px;
+  top: -4.5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #7c3aed;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+}
+/* لافتة «هتتحط هنا» اللي فوق خط النزول — بتقولك الصورة هتنزل فين بالظبط */
+.img-drop-tag {
+  position: absolute;
+  top: -26px;
+  right: 14px;
+  background: #7c3aed;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 5px 11px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(124, 58, 237, 0.45);
+  pointer-events: none;
+}
+/* أثناء السحب: مفيش تحديد نص ولا تحويم على صور تانية — السحب بس نضيف */
+body.img-resizing,
+body.img-resizing * {
+  user-select: none !important;
+}
+body.img-resizing .doc-content {
+  pointer-events: none;
+}
+body.img-resizing .img-del-btn {
+  display: none;
+}
+
+/* --- شريط أدوات الصورة العائم — بيظهر فوق الصورة أول ما تدوس عليها:
+     محاذاة يمين/وسط/شمال + زقّة يمين وشمال + زووم تكبير وتصغير + نسبة الحجم --- */
+.img-sel-tools {
+  position: fixed;
+  z-index: 62;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1.5px solid #e4e4e7;
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.18),
+    0 2px 8px rgba(0, 0, 0, 0.1);
+}
+.img-tool-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #3f3f46;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+.img-tool-btn:hover {
+  background: #f4f4f5;
+  border-color: #e4e4e7;
+  color: #18181b;
+}
+.img-tool-btn.active {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+  color: #6d28d9;
+}
+.img-tool-sep {
+  width: 1px;
+  height: 20px;
+  background: #e4e4e7;
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+/* زرار نسبة الزووم — دوس عليه يرجّع الصورة لحجمها الأصلي */
+.img-tool-pct {
+  min-width: 46px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6d28d9;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  border-radius: 9px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
+  transition: background 0.12s ease;
+}
+.img-tool-pct:hover {
+  background: #ede9fe;
+}
+/* شارة مقاس الصورة اللي بتظهر وأنت بتسحب المقبض — بيقولك الأبعاد بالظبط */
+.img-size-tip {
+  position: fixed;
+  z-index: 63;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 5px 11px;
+  border-radius: 999px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+/* --- بلوكات صفحات الـ PDF المرفوع (في وضع التحرير) --- */
+.pdf-row {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  margin: 10px 0;
+  direction: rtl;
+}
+.pdf-row .pdf-img-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pdf-block {
+  margin: 10px 0;
+  min-width: 0;
+}
+/* غلاف صورة الـ PDF من غير أي حدود أو قص — عشان الصورة تقدر تتحرك يمين
+   وشمال بالزراير من غير ما تتقص (overflow اتشال مخصوص عشان ده) */
+.pdf-img-wrap {
+  position: relative;
+}
+.pdf-img-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* نفس سقف الطول بتاع صفحات الـ PDF — القياس في المحرر مطابق للتصدير في أي عرض */
+  max-height: calc(var(--paper-h, 1123px) - 193px);
+  object-fit: contain;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* شارة رقم الصفحة الشفافة اتشالت نهائيًا — كان نص شفاف على الصورة
+   والمستخدم طلب شيله، ورقم الصفحة مكتوب في الفوتر تحت كل صفحة أصلاً */
+
+/* مربع الكتابة القديم اللي كان تحت صور الـ PDF — بيتحول لملاحظة على الصورة
+   عند الفتح، والستايل ده فاضل بس لمستندات قديمة لو ظهرت لحظة قبل التحويل
+   — نص نضيف من غير أي مربع ولا حدود (طلب المستخدم) */
+.pdf-note {
+  margin-top: 8px;
+  min-height: 0;
+  border: none;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1.9;
+  outline: none;
+  background: transparent;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+/* --- صفحات الـ PDF بتتسحب عشان تتحرك — الكيرسور grab عشان تلمح كده ---
+ * ومفيش مربعات كتابة على الصورة خالص — الكتابة في المسافة اللي تحت كل صفحة */
+.pdf-img-wrap > img {
+  cursor: grab;
+}
+/* ملاحظات الكتابة القديمة على صور الـ PDF — نص نضيف من غير أي حدود ولا مربع */
+.pdf-annot {
+  position: absolute;
+  z-index: 6;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-size: 16px;
+  line-height: 1.8;
+  color: #1a1a1a;
+  font-weight: 600;
+  outline: none;
+  cursor: text;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+.pdf-annot.is-empty::before {
+  content: attr(data-ph);
+  color: #b4a6e8;
+  font-weight: 500;
+  pointer-events: none;
+}
+/* زرار مسح الملاحظة — أخو الملاحظة جوه الغلاف (مش جواها عشان ما يبوظش الكتابة)
+ * واقف على ركنها بالظبط، ويظهر لما تجيب الماوس على الملاحظة أو تكون واقف فيها */
+.pdf-annot-x {
+  position: absolute;
+  z-index: 7;
+  transform: translate(-50%, -50%);
+  width: 18px;
+  height: 18px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.pdf-annot:hover + .pdf-annot-x,
+.pdf-annot:focus + .pdf-annot-x,
+.pdf-annot-x:hover {
+  display: flex;
+}
+
+/* --- slim scrollbars --- */
+.nice-scroll::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.nice-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nice-scroll::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 999px;
+}
+.nice-scroll::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}
+
+/* toolbar buttons consistent look (light theme) */
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #52525b;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.tb-btn:hover {
+  background: #f4f4f5;
+  border-color: #e4e4e7;
+  color: #18181b;
+}
+.tb-btn.active {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+  color: #6d28d9;
+}
+
+/* --- كل أداة في الشريط بلون مختلف — شكل عصري ملوّن (طلب المستخدم) ---
+ * الأيقونة نفسها ملونة بستايل هادي، ولما الماوس يقف عليها الخلفية
+ * بتنور بلونها الخفيف — مفيش ألوان صارخة، شكل نضيف وعصري */
+.tb-btn[data-c] {
+  color: var(--tb-c, #52525b);
+}
+.tb-btn[data-c="sky"] {
+  --tb-c: #0284c7;
+}
+.tb-btn[data-c="indigo"] {
+  --tb-c: #4f46e5;
+}
+.tb-btn[data-c="amber"] {
+  --tb-c: #d97706;
+}
+.tb-btn[data-c="teal"] {
+  --tb-c: #0d9488;
+}
+.tb-btn[data-c="fuchsia"] {
+  --tb-c: #c026d3;
+}
+.tb-btn[data-c="rose"] {
+  --tb-c: #e11d48;
+}
+.tb-btn[data-c="cyan"] {
+  --tb-c: #0891b2;
+}
+.tb-btn[data-c="red"] {
+  --tb-c: #dc2626;
+}
+.tb-btn[data-c="emerald"] {
+  --tb-c: #059669;
+}
+.tb-btn[data-c="sky"]:hover {
+  background: #e0f2fe;
+  border-color: #bae6fd;
+  color: #0369a1;
+}
+.tb-btn[data-c="indigo"]:hover {
+  background: #e0e7ff;
+  border-color: #c7d2fe;
+  color: #4338ca;
+}
+.tb-btn[data-c="amber"]:hover {
+  background: #fef3c7;
+  border-color: #fde68a;
+  color: #b45309;
+}
+.tb-btn[data-c="teal"]:hover {
+  background: #ccfbf1;
+  border-color: #99f6e4;
+  color: #0f766e;
+}
+.tb-btn[data-c="fuchsia"]:hover {
+  background: #fae8ff;
+  border-color: #f5d0fe;
+  color: #a21caf;
+}
+.tb-btn[data-c="rose"]:hover {
+  background: #ffe4e6;
+  border-color: #fecdd3;
+  color: #be123c;
+}
+.tb-btn[data-c="cyan"]:hover {
+  background: #cffafe;
+  border-color: #a5f3fc;
+  color: #0e7490;
+}
+.tb-btn[data-c="red"]:hover {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+.tb-btn[data-c="emerald"]:hover {
+  background: #d1fae5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+/* زرار الوضع النشط (زي الانقسام) — بنرجّع شكل النشط البنفسجي فوق اللون الأساسي */
+.tb-btn[data-c].active {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+  color: #6d28d9;
+}
+
+.tb-sep {
+  width: 1px;
+  height: 22px;
+  background: #e4e4e7;
+  flex-shrink: 0;
+}
+
+/* --- وضع الانقسام: مستند تاني جنب المستند الحالي — نصين شغالين مع بعض ---
+     النص الرئيسي (يمين في RTL) بعرض متغير من متغير CSS، والفاصل بينهم
+     قابل للسحب — وعلى الشاشات الصغيرة الانقسام يبقى فوق بعض والفاصل أفقي */
+.split-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  min-height: 0;
+}
+.split-main {
+  width: var(--split-main-w, 50%);
+  min-width: 0;
+}
+.split-side {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* ورقة النص التاني مش محتاجة أقل ارتفاع كبير زي الرئيسية */
+.split-side .doc-content {
+  min-height: 420px;
+}
+.split-divider {
+  position: relative;
+  flex: 0 0 11px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 20;
+}
+/* مساحة لمس واسعة شفافة — السحب بيشتغل من أول لمسة من غير تكسير */
+.split-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  right: 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+/* الحبة اللي في النص — بتولع بنفسجي لما تقرب أو تسحب */
+.split-divider::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 4px;
+  height: 44px;
+  border-radius: 999px;
+  background: #d4d4d8;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.split-divider:hover::before,
+.split-divider.dragging::before {
+  background: rgba(124, 58, 237, 0.07);
+}
+.split-divider:hover::after,
+.split-divider.dragging::after {
+  background: #7c3aed;
+  box-shadow: 0 0 8px rgba(124, 58, 237, 0.4);
+}
+/* زراير صغيرة شيك فوق في بانل الانقسام */
+.split-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #52525b;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.split-mini-btn:hover {
+  background: #f4f4f5;
+  border-color: #e4e4e7;
+  color: #18181b;
+}
+/* أثناء سحب الفاصل: مفيش تحديد نص ولا كيرسور تاني — السحب بس نضيف */
+body.split-dragging,
+body.split-dragging * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+@media (max-width: 767px) {
+  .split-wrap {
+    flex-direction: column;
+  }
+  .split-main {
+    width: auto;
+    height: var(--split-main-h, 50%);
+  }
+  .split-divider {
+    flex: 0 0 13px;
+    cursor: row-resize;
+  }
+  .split-divider::before {
+    top: 4px;
+    bottom: 4px;
+    left: 0;
+    right: 0;
+  }
+  .split-divider::after {
+    width: 44px;
+    height: 4px;
+  }
+  body.split-dragging,
+  body.split-dragging * {
+    cursor: row-resize !important;
+  }
+}
+

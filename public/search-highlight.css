@@ -1,0 +1,6 @@
+/* search highlight — loaded directly (bypasses build-time CSS parser) */
+::highlight(doc-search) {
+  background-color: #fde047;
+  color: #111111;
+  text-decoration: underline;
+}
