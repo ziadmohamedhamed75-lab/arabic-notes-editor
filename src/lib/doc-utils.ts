@@ -1,7 +1,45 @@
 "use client";
 
-import katex from "katex";
 import { parseJpegSize } from "./pdf-writer";
+
+/* ============ KaTeX lazy loading — سرعة تشغيل الصاروخ ============
+ * katex.min.js حوالي 280KB وكان بيتحمل مع أول تشغيل للبرنامج مع إنه
+ * مش محتاج غير أول ما المستخدم يلمس معادلة فعلًا — وده كان وزن ميت
+ * على الموبايل الضعيف (تحميل + فك ضغط + تنفيذ قبل ما البرنامج يشتغل).
+ * دلوقتي:
+ * — المكتبة بتبدأ تتحمل في الخلفية أول ما البرنامج يفتح (preloadKatex)
+ *   بالتوازي مع كل حاجة تانية، من غير ما تحجب التشغيل أبدًا.
+ * — أي معادلة تتكتب/تتلصق قبل ما التحميل يخلص بتظهر كنص LaTeX مؤقت
+ *   شيك (.math-pending) وبيلتقط شكلها الحقيقي أوتوماتيك أول ما
+ *   المكتبة تخلص (upgradePendingMath).
+ * — الأماكن اللي بتعرض معادلة للمستخدم مباشرة (دايلوج المعادلة
+ *   وملخص المعادلات وبانل الانقسام) بتستنى المكتبة تخلص الأول
+ *   بـensureKatex — التحميل عادة بيقف في أجزاء ثانية. */
+type KatexLib = (typeof import("katex"))["default"];
+let katexLib: KatexLib | null = null;
+let katexPromise: Promise<KatexLib> | null = null;
+
+/** بيبدأ تحميل كاتكس مرة واحدة بس — وبيه يرجّع نفس الوعد لكل الحانات */
+export function ensureKatex(): Promise<KatexLib> {
+  if (katexLib) return Promise.resolve(katexLib);
+  if (!katexPromise) {
+    katexPromise = import("katex").then((m) => {
+      katexLib = m.default;
+      return m.default;
+    });
+  }
+  return katexPromise;
+}
+
+/** نداء خفيف في الخلفية أول ما البرنامج يفتح — مفيش حد بيلمسه ولا بيستنى عليه */
+export function preloadKatex(): void {
+  void ensureKatex().catch(() => {});
+}
+
+/** هل المكتبة جاهزة فعلًا دلوقتي؟ (للعرض المتزامن في الواجهات) */
+export function isKatexReady(): boolean {
+  return katexLib !== null;
+}
 
 /* ============ A4 page geometry (96dpi) ============ */
 export const PAGE_W = 794;
@@ -537,8 +575,10 @@ export async function compressImageFile(file: File): Promise<string> {
 
   /* جودة أقصى للصور في المحرر والملف النهائي — المستخدم طلب «الصور تكون واضحة
    * اوي وجودتها حلوه حتي لو في الأساس مش حلوه»: رفعنا أقصى مقاس لـ 3000
-   * والجودة 0.97، واللقطات (PNG) بتفضل PNG من غير إعادة ترميز خالص —
-   * إعادة الترميز هي اللي كانت بتخلي حروف النص في اللقطات باهتة ومكسرة */
+   * والجودة 0.97، والـ PNG (لقطات الشاشة — الأكثر شيوعًا في النسخ من البرامج
+   * والمواقع) بيفضل PNG عمره ما بيتحول JPEG — إعادة الترميز JPEG هي اللي
+   * كانت بتخلي حروف النص باهتة ومكسرة «والصورة مش بطبيعتها». لو مقاسه أكبر
+   * من الحد بنصغّر الأبعاد بس، وبنرمزه PNG تاني — خسارة صفر. */
   const MAX_DIM = 3000;
   let { width, height } = img;
   if (width > MAX_DIM || height > MAX_DIM) {
@@ -547,10 +587,24 @@ export async function compressImageFile(file: File): Promise<string> {
     height = Math.round(height * ratio);
   }
 
-  // لقطة شاشة PNG (الأكثر شيوعًا في النسخ من البرامج والمواقع) بتفضل PNG
-  // زي ما هي لحد 2 ميجا — صفر تلف، الحروف بتطلع حادة 100%
   const isPng = file.type === "image/png";
-  if (isPng && file.size < 2_000_000) return dataUrl;
+  if (isPng) {
+    // مقاسه زي ما هو وحجمه معقول → بيعدّي زي ما هو من غير أي لمسة
+    if (width === img.width && height === img.height && file.size < 8_000_000) {
+      return dataUrl;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return dataUrl;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL("image/png");
+  }
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -645,6 +699,81 @@ export async function dataUrlToFile(
   }
 }
 
+/* ============ أعلى جودة موجودة للصورة الملصوقة ============
+ * لما تنسخ كلام فيه صور من موقع، الـ src اللي بيوصلك في الحافظة غالبًا
+ * بيكون النسخة المصغّرة اللي كانت ظاهرة على الشاشة (thumbnail) — وبعدين
+ * الصورة في المحرر بتطلع صغيرة وضعيفة «مش بطبيعتها». الأصلية الكاملة
+ * بتكون مكانين:
+ *  1) srcset — المتصفح بينسخه مع التحديد وفيه كل المقاسات، بنختار الأكبر
+ *  2) لاحقة المقاس في آخر رابط جوجل وشركاه (=w530-h300 / =s320) —
+ *     لما نشيلها الرابط بيرجّع الأصلية بالريزوليوشن الكامل
+ * ببنى سلسلة مرشحين من الأقوى للأضعف: الأصلية بدون لاحقة ← أكبر srcset
+ * ← نسخ srcset بدون لاحقة ← data-src ← الـ src الظاهر آخر احتياطي. */
+
+/** شيل لاحقة المقاس من آخر رابط صورة (شكل روابط googleusercontent وغيرها):
+ * .../ACg8ocK=w530-h300-p-k  →  .../ACg8ocK — بيرجّع الأصلية الكاملة.
+ * بيرجّع null لو الرابط مش من النوع ده. */
+export function stripImageUrlSizeSuffix(url: string): string | null {
+  try {
+    const u = new URL(url, "https://x.invalid");
+    if (!/^https?:$/i.test(u.protocol)) return null;
+    const m = u.pathname.match(
+      /^(.*\/[^/=]+)=(?:[whs]\d+(?:-[whs]\d+)*)(?:-[a-z0-9]+)*$/i
+    );
+    if (m && m[1]) return u.origin + m[1];
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** سلسلة مرشحي المصدر لصورة من HTML الحافظة — الأقوى الأول والـ src الظاهر آخر واحد */
+export function imageSrcCandidates(el: Element, src: string): string[] {
+  const out: string[] = [];
+  const push = (u: string | null | undefined) => {
+    if (!u) return;
+    const t = u.trim();
+    if (!t || !/^(data:|blob:|https?:)/i.test(t)) return;
+    if (!out.includes(t)) out.push(t);
+  };
+
+  // مرشحين srcset — الأكبر مقاسًا الأول
+  const srcsetEntries: { url: string; score: number }[] = [];
+  for (const attr of ["srcset", "data-srcset"]) {
+    const raw = el.getAttribute(attr) ?? "";
+    if (!raw) continue;
+    for (const part of raw.split(",")) {
+      const seg = part.trim();
+      if (!seg) continue;
+      const m = seg.match(/^(\S+)(?:\s+([\d.]+)w|\s+([\d.]+)x)?$/i);
+      if (!m) continue;
+      const url = m[1]!;
+      const w = m[2] ? parseFloat(m[2]) : NaN;
+      const x = m[3] ? parseFloat(m[3]) : NaN;
+      const score = Number.isFinite(w)
+        ? w
+        : Number.isFinite(x)
+          ? x * 100_000 // كثافة عرض بدون مقاس معروف — نرتّبها بالكثافة
+          : 0;
+      srcsetEntries.push({ url, score });
+    }
+  }
+  srcsetEntries.sort((a, b) => b.score - a.score);
+
+  // 1) الأصلية بدون لاحقة المقاس (أقوى مرشح) — للـ src ولأكبر مرشحين srcset
+  push(stripImageUrlSizeSuffix(src));
+  for (const e of srcsetEntries.slice(0, 3)) push(stripImageUrlSizeSuffix(e.url));
+  // 2) مرشحين srcset زي ما هم (المقاسات الكبيرة)
+  for (const e of srcsetEntries) push(e.url);
+  // 3) صور الـ lazy-loading الحقيقية لو الموقع سابها
+  push(el.getAttribute("data-src"));
+  push(el.getAttribute("data-original"));
+  push(el.getAttribute("data-lazy-src"));
+  // 4) الـ src الظاهر — آخر احتياطي، لو مفيش حاجة أعلى منه موجودة
+  push(src);
+  return out;
+}
+
 /* ============ فلتر الصور الوهمية من الحافظة ============
  * لما تنسخ نص من موقع أو برنامج، الـ HTML بيجي معاه بكسلات تتبع مخفية (1×1)
  * وأيقونات صغيرة — زمان كانت بتتزرع كصور ظاهرة في المستند «وانت أصلاً ملصقتهاش».
@@ -722,7 +851,7 @@ function isPhantomClipboardImage(im: Element): boolean {
 
 export type ClipSegment =
   | { type: "text"; text: string; html?: string }
-  | { type: "img"; src: string }
+  | { type: "img"; src: string; best?: string; alts?: string[] }
   | { type: "math"; tex: string; display: boolean };
 
 const CLIP_SKIP_TAGS = new Set([
@@ -834,8 +963,14 @@ export function clipboardHtmlToSegments(html: string): {
           phantom += 1;
           return;
         }
+        // بنجيب أعلى جودة موجودة للصورة — الأصلية الكاملة بدل النسخة
+        // المصغّرة اللي كانت ظاهرة على الشاشة (srcset/لاحقة مقاس جوجل)،
+        // والـ src الظاهر بيفضل احتياطي لو الأعلى مانعش
+        const cands = imageSrcCandidates(el, s);
+        const best = cands.length > 0 && cands[0] !== s ? cands[0] : undefined;
+        const alts = cands.filter((c) => c !== s && c !== best);
         flushText();
-        segments.push({ type: "img", src: s });
+        segments.push({ type: "img", src: s, best, alts });
         return;
       }
       // معادلات المحرر: بناخد LaTeX بتاعها وسط الكلام بدل ما تتفكك نص مبعوج —
@@ -953,18 +1088,47 @@ const SIMPLE_PATTERNS: MathPattern[] = [
 /**
  * بنرنذر كل المعادلات بـ displaystyle عشان الكسور تطلع حقيقية وكبيرة
  * (بسط فوق ومقام تحت) زي اللي في الصور بالظبط — مش مكرمشة في سطر واحد.
+ * لو كاتكس لسه بيتحمل في الخلفية: شكل مؤقت شيك بالـLaTeX الخام
+ * (.math-pending) وبيه data-latex — وupgradePendingMath بتقلبه
+ * للشكل الحقيقي أول ما المكتبة تخلص.
  */
-export function renderTexToHtml(tex: string, _display = false): string {
-  void _display;
-  try {
-    return katex.renderToString(`\\displaystyle ${tex}`, {
-      throwOnError: false,
-      displayMode: false,
-      output: "html",
-    });
-  } catch {
-    return `<span style="color:#b91c1c">${escapeHtml(tex)}</span>`;
+export function renderTexToHtml(tex: string, display = false): string {
+  if (katexLib) {
+    try {
+      return katexLib.renderToString(`\\displaystyle ${tex}`, {
+        throwOnError: false,
+        displayMode: false,
+        output: "html",
+      });
+    } catch {
+      return `<span style="color:#b91c1c">${escapeHtml(tex)}</span>`;
+    }
   }
+  return `<span class="math-pending" dir="ltr" contenteditable="false" data-latex="${escapeHtml(tex)}" data-pending-display="${display ? "1" : "0"}">${escapeHtml(tex)}</span>`;
+}
+
+/**
+ * بيستبدل معادلات الانتظار (اللي اتعملت قبل ما كاتكس يخلص تحميل)
+ * بشكلها الحقيقي — بيرجّع عدد اللي اتغير فعلاً.
+ */
+export function upgradePendingMath(root: HTMLElement): number {
+  if (!katexLib) return 0;
+  const pend = root.querySelectorAll<HTMLElement>(".math-pending[data-latex]");
+  if (pend.length === 0) return 0;
+  let n = 0;
+  pend.forEach((el) => {
+    const tex = el.getAttribute("data-latex") ?? "";
+    if (!tex) return;
+    const display = el.getAttribute("data-pending-display") === "1";
+    const holder = document.createElement("div");
+    holder.innerHTML = buildMathSpan(tex, display);
+    const nu = holder.firstElementChild;
+    if (nu) {
+      el.replaceWith(nu);
+      n += 1;
+    }
+  });
+  return n;
 }
 
 export function escapeHtml(s: string): string {
@@ -1093,7 +1257,8 @@ export interface PdfPageImage {
 
 let pdfjsLibPromise: Promise<typeof import("pdfjs-dist")> | null = null;
 
-async function getPdfjs() {
+/** محرك pdfjs — متاح لأي وحدة محتاجاه (الرفع + محوّل الملفات) */
+export async function getPdfjs() {
   if (!pdfjsLibPromise) {
     pdfjsLibPromise = import("pdfjs-dist").then((lib) => {
       lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
@@ -1611,6 +1776,29 @@ export function stripLegacyCleanViewClasses(root: HTMLElement): number {
     el.classList.remove("img-plain", "pdf-tight");
     n += 1;
   });
+  return n;
+}
+
+/** هامش لزقة الصور القديم (-50px) كان بيعوّض حشو الورقة القديم 58px عشان
+ * الصورة تفضل لازقة في الحافة — الحشو بقى صغير من أصله (3px)، فالهامش
+ * القديم لو فضل موجود هيخلي الصورة تطلع بره الورقة خالص. بنصلحه لـ 0px
+ * عند فتح أي مستند قديم (نفس شكل «لازقة في الجنب بمسافة صغيرة أوي»). */
+export function normalizeLegacyFloatMargins(root: HTMLElement): number {
+  let n = 0;
+  root
+    .querySelectorAll<HTMLElement>('[style*="-50px"]')
+    .forEach((el) => {
+      let touched = false;
+      if ((el.style.marginLeft || "").trim() === "-50px") {
+        el.style.marginLeft = "0px";
+        touched = true;
+      }
+      if ((el.style.marginRight || "").trim() === "-50px") {
+        el.style.marginRight = "0px";
+        touched = true;
+      }
+      if (touched) n += 1;
+    });
   return n;
 }
 
@@ -2785,6 +2973,23 @@ export function sanitizeClipboardHtml(html: string): string {
     return keep.join("; ");
   };
 
+  /** اتجاه فعلي لعنصر من شجرة المصدر (شجرة الـ DOMParser): أقرب dir
+   * أو inline direction على العنصر نفسه أو على أي أب له — ده نفس
+   * التوريث اللي المتصفح بيحسبه وقت العرض، فبنلقطه هنا ونثبته. */
+  const effectiveDirOf = (start: Element): "rtl" | "ltr" | null => {
+    let cur: Element | null = start;
+    while (cur) {
+      const d = (cur.getAttribute("dir") || "").trim().toLowerCase();
+      if (d === "rtl" || d === "ltr") return d;
+      const m = (cur.getAttribute("style") || "").match(
+        /(?:^|;)\s*direction\s*:\s*(rtl|ltr)/i
+      );
+      if (m) return m[1]!.toLowerCase() as "rtl" | "ltr";
+      cur = cur.parentElement;
+    }
+    return null;
+  };
+
   const EMPTY_OK = new Set(["BR", "HR"]);
   // العناصر الـ inline الفاضية بقت قمامة من الحافظة (كروم بيحط بعد كل صورة
   // span فاضي بالستايل المحسوب) — بتتشال عشان ما تفضلش راكدة في المستند
@@ -2830,7 +3035,17 @@ export function sanitizeClipboardHtml(html: string): string {
       // ديف نص عادي بيتحول فقرة p — فاللصق ياخد نفس مسافات الفقرات المريحة
       const effTag = isPlainDivElement(el) ? "P" : tag;
       const nu = document.createElement(effTag.toLowerCase());
-      const style = cleanStyleOf(el);
+      let style = cleanStyleOf(el);
+      /* اتجاه الجدول من المصدر (طلب المستخدم: «بيعكس الجدول»):
+       * جوجل والمواقع بتسلّم الجداول باتجاه صريح على الجدول أو أبوه
+       * (dir="ltr" مثلاً) — والتنضيف كان بينشيل سمات dir كلها فالجدول
+       * بيرث اتجاه المحرر RTL وترتيب الأعمدة بيتعكس قصاد المصدر بالظبط.
+       * بنحسم اتجاه الجدول من أقرب dir أو inline direction في شجرة المصدر
+       * ونثبته inline على الجدول الملصوق عشان الأعمدة تفضل زي ما شفتها. */
+      if (tag === "TABLE" && !/(^|;)\s*direction\s*:/i.test(style)) {
+        const d = effectiveDirOf(el);
+        if (d) style = style ? `direction: ${d}; ${style}` : `direction: ${d}`;
+      }
       if (style) nu.setAttribute("style", style);
       // نتذكر الخط الأصلي اللي الكلام اتلصق بيه — زرار «الخط الأصلي» بيرجّعه بالظبط
       const ffMatch = style.match(/font-family:\s*([^;]+)/i);
@@ -2897,4 +3112,332 @@ export function saveSplitState(s: SplitState): void {
   } catch {
     /* ignore */
   }
+}
+
+/* ============ اتجاه الفقرات التلقائي (Bidi) ============
+ * البرنامج كله RTL، ولما المستخدم يلصق فقرات إنجليزي بيتلخبطوا:
+ * القوس بيتقلب «)كده(» والنقطة بتقفز لأول السطر شمال، وعنوان
+ * «2. Gradient Coils» بيبقى «Gradient Coils .2» — لأن اتجاه
+ * الفقرة نفسه RTL والعلامات المحايدة بتتبدل حسب الاتجاه.
+ * الحل: كل بلوك فيه نص حقيقي نحط عليه dir="auto" — المتصفح بيحسّس
+ * اتجاه الفقرة من أول حرف قوي لوحده: الفقرة الإنجليزية بتبقى LTR
+ * (والأقواس والنقط والأرقام في أماكنها الصح) والفقرة العربية تفضل
+ * RTL زي ما هي. المحاذاة يمين بتفضل ثابتة بقاعدة CSS مخصوصة،
+ * وده كمان بيصلّح رسم الـ PDF لأن html2canvas بيرسم النص بحسب
+ * اتجاه البلوك المحسوب (ctx.direction).
+ *
+ * 🔒 قفل الاتجاه (طلب المستخدم: «لما بكتب كلمة بالإنجليزي وأقول عربي
+ * أو العكس الاقي الاتجه اتغير وأنا مش عاوز كده خالص»):
+ * dir="auto" بيفضل بيقيم الاتجاه من أول حرف قوي على مدار اليوم —
+ * فالمستخدم لو كتب كلمة إنجليزي في أول سطر عربي، أول حرف قوي بقى
+ * إنجليزي والسطر كله بيتقلب LTR فجأة. فبعد ما المتصفح يحسم اتجاه
+ * الفقرة من أول حرف قوي، بنقفل الحسم ده dir="rtl" أو dir="ltr"
+ * صريحة — والقفل مش بيتفتح غير لو الفقرة بقت فاضية خالص (عشان
+ * أول حرف جديد يبدأ حسم جديد). الكتابة المختلطة جوه نفس السطر
+ * مبتقلبش الاتجاه خالص بعد كده، وترتيب الكلام بيفضل ثابت. */
+const AUTO_DIR_SELECTOR =
+  "p, div, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre, figcaption";
+
+/* حروف قوية بالاتجاهين — عشان نحكم لو القفل بقى قديم على محتوى اتغير كله */
+const STRONG_RTL_RE =
+  /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const STRONG_LTR_RE = /[A-Za-z\u00C0-\u02AF\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF]/;
+
+export function applyAutoDir(root: HTMLElement | null): void {
+  if (!root || root.nodeType !== 1) return;
+  const blocks = Array.from(
+    root.querySelectorAll<HTMLElement>(AUTO_DIR_SELECTOR)
+  );
+  /* المرحلة 1: الفقرات اللي محتاجة حسم اتجاه بنحط عليها auto مؤقتًا،
+   * واللي اتقفل قبل كده بنسيبها — بس لو بقت فاضية بنفك القفل */
+  const toResolve: HTMLElement[] = [];
+  for (const el of blocks) {
+    // صور ومعادلات وأغلفة مش قابلة للتحرير — مالهاش دعوة بالاتجاه
+    if (el.closest('[contenteditable="false"]')) continue;
+    const hasText = !!(el.textContent && el.textContent.trim());
+    const cur = el.getAttribute("dir");
+    if (cur === "rtl" || cur === "ltr") {
+      // اتجاهها متقفل صريحًا — الكتابة المختلطة مبتقلبهاش.
+      // فاضية خالص؟ نفك القفل عشان أول حرف جديد يحدد اتجاهها من جديد
+      if (!hasText) {
+        el.setAttribute("dir", "auto");
+        continue;
+      }
+      /* إصلاح «نقط نهاية الجمل في مكان غلط» (طلب المستخدم): لو القفل بقى
+       * قديم — المستخدم مسح كل العربي وكتب إنجليزي في نفس السطر (أو العكس) —
+       * فالنقطة بتقفز لأول الجملة شمال. بنقلب القفل بس لو السطر بقى
+       * uniform بالكامل (ولا حرف قوي من الاتجاه التاني) — السطر الموحد
+       * مفيهوش غير run واحد فمفيش حاجة هتتقلب ولا كلمة هتتبدل مكانها،
+       * بس النقط والأقواس بترجع للجهة الصح. المختلط مسّه زي ما هو. */
+      const txt = el.textContent ?? "";
+      const hasRtlStrong = STRONG_RTL_RE.test(txt);
+      const hasLtrStrong = STRONG_LTR_RE.test(txt);
+      if (hasRtlStrong && !hasLtrStrong && cur === "ltr") {
+        el.setAttribute("dir", "rtl");
+      } else if (hasLtrStrong && !hasRtlStrong && cur === "rtl") {
+        el.setAttribute("dir", "ltr");
+      }
+      continue;
+    }
+    if (!hasText) {
+      // غلاف أو فقرة فاضية — الاتجاه ملوش معنى لحد أول حرف
+      if (cur !== "auto") el.setAttribute("dir", "auto");
+      continue;
+    }
+    if (cur !== "auto") el.setAttribute("dir", "auto");
+    toResolve.push(el);
+  }
+  if (!toResolve.length) return;
+  /* المرحلة 2: قراءة الاتجاه المحسوب لكل الفقرات مرة واحدة (flush واحد)،
+   * وبعدها قفل الحسم صريحًا — القراءة كلها قبل الكتابة عشان مفيش
+   * إعادة حساب ستايل بين كل فقرة واللي بعدها */
+  const resolved = toResolve.map((el) =>
+    getComputedStyle(el).direction === "ltr" ? "ltr" : "rtl"
+  );
+  toResolve.forEach((el, i) => el.setAttribute("dir", resolved[i]));
+}
+
+/* Enter بيقسّم الفقرة والنص الجديد بياخد نسخة من سمات القديم — بما فيها
+ * قفل الاتجاه (dir="rtl"/"ltr"). النتيجة: سطر جديد بيبدأ اتجاهه مقفول
+ * على اتجاه السطر اللي قبله مش على أول حرف قوي فيه. المراقب بيفك القفل
+ * للفقرات الفاضية بس بعد مهلة 220ms — فلو المستخدم كتب بسرعة بعد Enter
+ * السطر يفضل على اتجاه موروث غلط (سطر عربي بعد سطر إنجليزي يفضل LTR).
+ * فبنرجّع اتجاه نصّي التقسيم (اللي فيه الكارِت واللي قبله) dir="auto"
+ * فورًا بشكل متزامن عند الحدث نفسه، عشان كل سطر يحسم اتجاهه من أول
+ * حرف قوي فيه بنفسه — والسطور التانية مسّهاش. */
+export function resetDirsForParagraphSplit(root: HTMLElement | null): void {
+  if (!root || root.nodeType !== 1) return;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return;
+  const node = sel.anchorNode;
+  if (!node || !root.contains(node)) return;
+  let el: HTMLElement | null =
+    node.nodeType === 1 ? (node as HTMLElement) : node.parentElement;
+  let anchor: HTMLElement | null = null;
+  while (el && el !== root) {
+    if (el.matches(AUTO_DIR_SELECTOR)) {
+      anchor = el;
+      break;
+    }
+    el = el.parentElement;
+  }
+  if (!anchor) return;
+  const blocks: HTMLElement[] = [anchor];
+  if (anchor.previousElementSibling instanceof HTMLElement)
+    blocks.push(anchor.previousElementSibling);
+  for (const b of blocks) {
+    if (b.getAttribute("dir") !== "auto") b.setAttribute("dir", "auto");
+  }
+}
+
+/* ============ تطبيع الاتجاه والمسافات للنسخة المنشورة (طلب المستخدم) ============
+ * دي بتتطبق على نسخة من المحتوى قبل التنزيل (HTML) أو المشاركة (QR) —
+ * بتصلح تلات حاجات كانت بتظهر غلط برّه المحرر:
+ *
+ * 1) «نقط نهاية الجمل مش في مكانها»: قفل الاتجاه في المحرر ممكن يبقى قديم —
+ *    المستخدم مسح العربي وكتب سطر إنجليزي كامل في نفس الفقرة والقفل فضل rtl،
+ *    فالنقطة بتقفز لأول الجملة بصريًا (.Mention four...) — هنا بنقلب القفل
+ *    لو الفقرة بقى uniform بالكامل (ولا حرف قوي من الاتجاه التاني) —
+ *    السطر الموحد فيه run واحد فمفيش كلمة هتتقلب مكانها خالص،
+ *    والنقط والأرقام والأقواس بترجع للجهة الصح.
+ * 2) «مسافة كبيرة بين الجنب وأول الكلام»: مسافات وnbsp ملزوقة في أول
+ *    الفقرة (من اللصق من PDF غالبًا) — بنشيلها من أول text node.
+ * 3) المختلط (عربي + إنجليزي في نفس السطر) بيفضل على قفله زي ما هو
+ *    — عشان ترتيب الكلام ما يتقلبش بين المحرر والنسخة المنشورة. */
+export function normalizeShareBidi(root: HTMLElement | null): void {
+  if (!root || root.nodeType !== 1) return;
+  const blocks = root.querySelectorAll<HTMLElement>(AUTO_DIR_SELECTOR);
+  blocks.forEach((el) => {
+    if (el.closest('[contenteditable="false"]')) return;
+    const cur = el.getAttribute("dir");
+    if (cur === "rtl" || cur === "ltr") {
+      const txt = el.textContent ?? "";
+      if (txt.trim()) {
+        const hasRtl = STRONG_RTL_RE.test(txt);
+        const hasLtr = STRONG_LTR_RE.test(txt);
+        if (hasRtl && !hasLtr && cur === "ltr") el.setAttribute("dir", "rtl");
+        else if (hasLtr && !hasRtl && cur === "rtl") el.setAttribute("dir", "ltr");
+      }
+    }
+    /* المسافات الراوية: أول text node في الفقرة — لو بيبدأ بمسافات
+     * أو nbsp (من اللصق) بنشيلهم عشان الكلام يبدأ قصاد الجنب */
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const first = walker.nextNode();
+    if (first && first.nodeValue) {
+      const stripped = first.nodeValue.replace(/^[ \t\u00a0\u200e\u200f]+/, "");
+      if (stripped !== first.nodeValue) first.nodeValue = stripped;
+    }
+  });
+}
+
+/* ============ توقيع الملفات المنزلة (طلب المستخدم) ============
+ * جملة توقيع شيك بتظهر تحت في أي ملف بينزل من البرنامج
+ * (PDF صفحات / PDF متواصل / Word / PowerPoint)، ومفتاح تشغيل
+ * وإيقاف في الصفحة الرئيسية بيحفظ اختيار المستخدم محليًا —
+ * لو مقفول أي تصدير بينزل من غير التوقيع خالص. */
+export const EXPORT_SIGNATURE_TEXT =
+  "Created by Eng. Ziad Hamed | DTU - Autotronics";
+
+const SIGNATURE_KEY = "ar-doc-editor.signature.v1";
+
+export function isExportSignatureEnabled(): boolean {
+  try {
+    return localStorage.getItem(SIGNATURE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setExportSignatureEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(SIGNATURE_KEY, on ? "on" : "off");
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ============ شريط حجم الخط — تكبير/تصغير الكلام المحدد بالماوس ============
+ * المستخدم بيحدد الكلام عادي بالماوس، وبيجرّ الشريط في الصفحة الرئيسية:
+ * كل خطوة سحب بتطبّق الحجم الجديد على نفس الكلام من غير مربعات ولا حوارات.
+ * • كل نص جوه نطاق التحديد بيتلف في span بحجم البكسل المطلوب
+ * • ولو الأب span بيتكفل بالحجم أصلًا (من سحب قبل كده) بيتحدّث هو —
+ *   عشان السحب المتكرر ميبقاش بيداخيل spans فوق بعض ويسمن الدوم
+ * • المعادلات (KaTeX) بتتكبر مع الغلاف لأنها بتمتط font-size */
+/** مقارنة نقطة (عقدة + إزاحة) مع حد من حدود التحديد —
+ * بترجع: <0 النقطة قبل الحد، 0 مساوية له، >0 بعده */
+function bpCompare(
+  range: Range,
+  c: Node,
+  o: number,
+  which: "start" | "end"
+): number {
+  const doc = range.startContainer.ownerDocument;
+  if (!doc) return 0;
+  const tmp = doc.createRange();
+  try {
+    tmp.setStart(c, o);
+    tmp.setEnd(c, o);
+  } catch {
+    return 0;
+  }
+  return which === "start"
+    ? tmp.compareBoundaryPoints(Range.START_TO_START, range)
+    : tmp.compareBoundaryPoints(Range.END_TO_END, range);
+}
+
+/** هل النص (من العقدة c بطول len) بينسين جوه التحديد بجزء حقيقي؟
+ * intersectsNode العادية بتعدّ «لمس الحد» تداخل — فكانت بتكبّر الكلام
+ * اللي بعد التحديد كمان لما السحب يتعمل على تحديد اتبنى من حدود عناصر.
+ * هنا العد صارم: لازم جزء من النص يكون جوه التحديد فعلاً */
+function strictlyInRange(range: Range, c: Node, len: number): boolean {
+  // نهايته على بداية التحديد أو قبله — مفيش أي حرف محدد منه
+  if (bpCompare(range, c, len, "start") <= 0) return false;
+  // بدايته على نهاية التحديد أو بعدها — مفيش أي حرف محدد منه
+  if (bpCompare(range, c, 0, "end") >= 0) return false;
+  return true;
+}
+
+export function applyFontSizeInContent(
+  root: HTMLElement,
+  range: Range,
+  px: number
+): HTMLElement[] {
+  const touched: HTMLElement[] = [];
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n: Node | null = null;
+  while ((n = walker.nextNode())) {
+    const t = n as Text;
+    if (t.length > 0 && strictlyInRange(range, t, t.length)) nodes.push(t);
+  }
+  for (const t0 of nodes) {
+    // نصوص المعادلات بيتتلمس من الغلاف بتاعها تحت — ممنوع نلفها هنا
+    if (t0.parentElement?.closest(".math-rendered")) continue;
+    /* ⚠️ بنقبض على هوية الطرفين وإزاحاتهم قبل أي splitText —
+     * splitText بيعدّل الـRange نفسه لوحده (بيحول طرف العقدة المقسومة
+     * للعقدة الجديدة) ففحص t0 === range.endContainer بعد التقسيم
+     * بيفشل وبيخلي باقي السطر يدخل في التكبير غلط */
+    const startIsT0 = t0 === range.startContainer;
+    const endIsT0 = t0 === range.endContainer;
+    const startOff = startIsT0 ? range.startOffset : 0;
+    const endOff = endIsT0 ? range.endOffset : t0.length;
+    let t: Text = t0;
+    if (startOff > 0) t = t.splitText(startOff) as Text;
+    const relEnd = endIsT0 ? endOff - startOff : t.length;
+    if (relEnd < t.length) t.splitText(relEnd);
+    const p = t.parentElement as HTMLElement | null;
+    /* ⚠️ بنعيد استخدام الـ span الأب بس لو الجزء المتحدد هو محتواه كله —
+     * لو التحديد جزء من الـ span، تكبير الـ span نفسه كان يكبر كلام
+     * مش متحدد كمان (طلب المستخدم: التكبير يشتغل على الجزء المتحدد بس) */
+    if (
+      p &&
+      p.tagName === "SPAN" &&
+      !p.getAttribute("class") &&
+      p.style.fontSize &&
+      p.childNodes.length === 1 &&
+      p.firstChild === t
+    ) {
+      p.style.fontSize = `${px}px`;
+      touched.push(p);
+      continue;
+    }
+    const span = document.createElement("span");
+    span.style.fontSize = `${px}px`;
+    t.parentNode?.insertBefore(span, t);
+    span.appendChild(t);
+    touched.push(span);
+  }
+  root.querySelectorAll<HTMLElement>(".math-rendered").forEach((el) => {
+    if (strictlyInRange(range, el, el.childNodes.length)) {
+      el.style.fontSize = `${px}px`;
+      touched.push(el);
+    }
+  });
+  return touched;
+}
+
+/** تكبير/تصغير كل الكلام المكتوب في منطقة الكتابة — لما مفيش تحديد (طلب المستخدم):
+ * لو المستخدم ما حددش كلام وشغّل الشريط أو A-/A+ يبقى الحجم يتطبق على كل الكلام،
+ * ولو حدد جزء معين يبقى على الجزء المتحدد بس — نفس آلية التحديد بالظبط
+ * (لف كل نص بـ span بحجم خط) عشان التصدير والمعادلات يفضلوا سليمين */
+export function applyFontSizeToAllContent(
+  root: HTMLElement,
+  px: number
+): HTMLElement[] {
+  const touched: HTMLElement[] = [];
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n: Node | null = null;
+  while ((n = walker.nextNode())) {
+    const t = n as Text;
+    // نصوص المعادلات بتتظبط من الغلاف بتاعها تحت — ممنوع نلفها هنا
+    if (t.length > 0 && !t.parentElement?.closest(".math-rendered")) nodes.push(t);
+  }
+  for (const t0 of nodes) {
+    const p = t0.parentElement as HTMLElement | null;
+    /* بنعيد استخدام الـ span الأب بس لو محتواه كله النص ده لوحده —
+     * غير كده بنلف النص بـ span جديد عشان الكلام التاني في الـ span يفضل بحجمه */
+    if (
+      p &&
+      p.tagName === "SPAN" &&
+      !p.getAttribute("class") &&
+      p.style.fontSize &&
+      p.childNodes.length === 1 &&
+      p.firstChild === t0
+    ) {
+      p.style.fontSize = `${px}px`;
+      touched.push(p);
+      continue;
+    }
+    const span = document.createElement("span");
+    span.style.fontSize = `${px}px`;
+    t0.parentNode?.insertBefore(span, t0);
+    span.appendChild(t0);
+    touched.push(span);
+  }
+  root.querySelectorAll<HTMLElement>(".math-rendered").forEach((el) => {
+    el.style.fontSize = `${px}px`;
+    touched.push(el);
+  });
+  return touched;
 }

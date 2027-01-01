@@ -1,0 +1,308 @@
+diff --git a/node_modules/html2canvas-pro/dist/html2canvas-pro.cjs b/node_modules/html2canvas-pro/dist/html2canvas-pro.cjs
+index 9b9af7e..6f1df1f 100644
+--- a/node_modules/html2canvas-pro/dist/html2canvas-pro.cjs
++++ b/node_modules/html2canvas-pro/dist/html2canvas-pro.cjs
+@@ -7637,7 +7637,7 @@ var CSSParsedCounterDeclaration = class {
+ //#region src/core/debugger.ts
+ const elementDebuggerAttribute = "data-html2canvas-debug";
+ const getElementDebugType = (element) => {
+-	if (typeof element.getAttribute !== "function") return 0;
++	if (!element || typeof element.getAttribute !== "function") return 0;
+ 	switch (element.getAttribute(elementDebuggerAttribute)) {
+ 		case "all": return 1;
+ 		case "clone": return 2;
+@@ -7928,7 +7928,7 @@ var PseudoContentResolver = class {
+ 			} else if (token.type === 18) {
+ 				if (token.name === "attr") {
+ 					const attr = token.values.filter(isIdentToken);
+-					if (attr.length && attr[0]) anonymousReplacedElement.appendChild(document.createTextNode(node.getAttribute(attr[0].value) || ""));
++					if (node && attr.length && attr[0]) anonymousReplacedElement.appendChild(document.createTextNode(node.getAttribute(attr[0].value) || ""));
+ 				} else if (token.name === "counter") {
+ 					const [counter, counterStyle] = token.values.filter(nonFunctionArgSeparator);
+ 					if (counter && isIdentToken(counter)) {
+@@ -8662,6 +8662,7 @@ var TextBounds = class {
+ const parseTextBounds = (context, value, styles, node) => {
+ 	const textList = breakText(value, styles);
+ 	const textBounds = [];
++	const spanList = [];
+ 	let offset = 0;
+ 	textList.forEach((text) => {
+ 		if (styles.textDecorationLine.length || text.trim().length > 0) {
+@@ -8672,19 +8673,61 @@ const parseTextBounds = (context, value, styles, node) => {
+ 					let subOffset = 0;
+ 					subSegments.forEach((subSegment) => {
+ 						textBounds.push(new TextBounds(subSegment, Bounds.fromDOMRectList(context, createRange(node, subOffset + offset, subSegment.length).getClientRects())));
++						spanList.push([subOffset + offset, subOffset + offset + subSegment.length]);
+ 						subOffset += subSegment.length;
+ 					});
+-				} else textBounds.push(new TextBounds(text, Bounds.fromDOMRectList(context, clientRects)));
++				} else {
++					textBounds.push(new TextBounds(text, Bounds.fromDOMRectList(context, clientRects)));
++					spanList.push([offset, offset + text.length]);
++				}
+ 			} else {
+ 				const replacementNode = node.splitText(text.length);
+ 				textBounds.push(new TextBounds(text, getWrapperBounds(context, node)));
++				spanList.push([offset, offset + text.length]);
+ 				node = replacementNode;
+ 			}
+ 		} else if (!FEATURES.SUPPORT_RANGE_BOUNDS) node = node.splitText(text.length);
+ 		offset += text.length;
+ 	});
++	/* RTL/bidi line merge — بندمج كلمات السطر البصري الواحد في صندوق واحد
++	 * عشان السطر كله يترسم في fillText واحد، وساعتها خوارزمية bidi بتاعة
++	 * الكانفاس بتحل السطر زي المتصفح بالظبط. الرسم كلمة-كلمة كان بيحل كل
++	 * كلمة معزولة فبيرسم الأقواس اللي جوه الجمل اللاتينية في فقرة عربية
++	 * معكوسة «(of Units)» بتطلع «)of Units(» — وده كان «الأقواس اتلغبططت».
++	 * بناخد نص السطر الأصلي من قيمته بالمسافات، وبنفلتر الرسم بالغرافيم
++	 * (letterSpacing ≠ 0) والكتابة الرأسية زي ما هي. */
++	if (styles.letterSpacing === 0 && !isVerticalWritingMode(styles.writingMode) && textBounds.length > 1) {
++		const merged = [];
++		let cur = null;
++		let curStart = 0;
++		let curEnd = 0;
++		for (let i = 0; i < textBounds.length; i += 1) {
++			const tb = textBounds[i];
++			const span = spanList[i] || [0, 0];
++			if (
++				cur &&
++				Math.abs(tb.bounds.top - cur.bounds.top) <= 2 &&
++				Math.abs(tb.bounds.height - cur.bounds.height) <= 2
++			) {
++				const left = Math.min(cur.bounds.left, tb.bounds.left);
++				const top = Math.min(cur.bounds.top, tb.bounds.top);
++				const right = Math.max(cur.bounds.left + cur.bounds.width, tb.bounds.left + tb.bounds.width);
++				const bottom = Math.max(cur.bounds.top + cur.bounds.height, tb.bounds.top + tb.bounds.height);
++				cur = new TextBounds(value.slice(curStart, span[1]), new Bounds(left, top, right - left, bottom - top));
++				curEnd = span[1];
++			} else {
++				if (cur) merged.push(cur);
++				cur = tb;
++				curStart = span[0];
++				curEnd = span[1];
++			}
++		}
++		if (cur) merged.push(cur);
++		return merged;
++	}
+ 	return textBounds;
+ };
++
+ const getWrapperBounds = (context, node) => {
+ 	const ownerDocument = node.ownerDocument;
+ 	if (ownerDocument) {
+diff --git a/node_modules/html2canvas-pro/dist/html2canvas-pro.esm.js b/node_modules/html2canvas-pro/dist/html2canvas-pro.esm.js
+index 5f95d3c..bb9f742 100644
+--- a/node_modules/html2canvas-pro/dist/html2canvas-pro.esm.js
++++ b/node_modules/html2canvas-pro/dist/html2canvas-pro.esm.js
+@@ -7633,7 +7633,7 @@ var CSSParsedCounterDeclaration = class {
+ //#region src/core/debugger.ts
+ const elementDebuggerAttribute = "data-html2canvas-debug";
+ const getElementDebugType = (element) => {
+-	if (typeof element.getAttribute !== "function") return 0;
++	if (!element || typeof element.getAttribute !== "function") return 0;
+ 	switch (element.getAttribute(elementDebuggerAttribute)) {
+ 		case "all": return 1;
+ 		case "clone": return 2;
+@@ -7924,7 +7924,7 @@ var PseudoContentResolver = class {
+ 			} else if (token.type === 18) {
+ 				if (token.name === "attr") {
+ 					const attr = token.values.filter(isIdentToken);
+-					if (attr.length && attr[0]) anonymousReplacedElement.appendChild(document.createTextNode(node.getAttribute(attr[0].value) || ""));
++					if (node && attr.length && attr[0]) anonymousReplacedElement.appendChild(document.createTextNode(node.getAttribute(attr[0].value) || ""));
+ 				} else if (token.name === "counter") {
+ 					const [counter, counterStyle] = token.values.filter(nonFunctionArgSeparator);
+ 					if (counter && isIdentToken(counter)) {
+@@ -8658,6 +8658,7 @@ var TextBounds = class {
+ const parseTextBounds = (context, value, styles, node) => {
+ 	const textList = breakText(value, styles);
+ 	const textBounds = [];
++	const spanList = [];
+ 	let offset = 0;
+ 	textList.forEach((text) => {
+ 		if (styles.textDecorationLine.length || text.trim().length > 0) {
+@@ -8668,19 +8669,61 @@ const parseTextBounds = (context, value, styles, node) => {
+ 					let subOffset = 0;
+ 					subSegments.forEach((subSegment) => {
+ 						textBounds.push(new TextBounds(subSegment, Bounds.fromDOMRectList(context, createRange(node, subOffset + offset, subSegment.length).getClientRects())));
++						spanList.push([subOffset + offset, subOffset + offset + subSegment.length]);
+ 						subOffset += subSegment.length;
+ 					});
+-				} else textBounds.push(new TextBounds(text, Bounds.fromDOMRectList(context, clientRects)));
++				} else {
++					textBounds.push(new TextBounds(text, Bounds.fromDOMRectList(context, clientRects)));
++					spanList.push([offset, offset + text.length]);
++				}
+ 			} else {
+ 				const replacementNode = node.splitText(text.length);
+ 				textBounds.push(new TextBounds(text, getWrapperBounds(context, node)));
++				spanList.push([offset, offset + text.length]);
+ 				node = replacementNode;
+ 			}
+ 		} else if (!FEATURES.SUPPORT_RANGE_BOUNDS) node = node.splitText(text.length);
+ 		offset += text.length;
+ 	});
++	/* RTL/bidi line merge — بندمج كلمات السطر البصري الواحد في صندوق واحد
++	 * عشان السطر كله يترسم في fillText واحد، وساعتها خوارزمية bidi بتاعة
++	 * الكانفاس بتحل السطر زي المتصفح بالظبط. الرسم كلمة-كلمة كان بيحل كل
++	 * كلمة معزولة فبيرسم الأقواس اللي جوه الجمل اللاتينية في فقرة عربية
++	 * معكوسة «(of Units)» بتطلع «)of Units(» — وده كان «الأقواس اتلغبططت».
++	 * بناخد نص السطر الأصلي من قيمته بالمسافات، وبنفلتر الرسم بالغرافيم
++	 * (letterSpacing ≠ 0) والكتابة الرأسية زي ما هي. */
++	if (styles.letterSpacing === 0 && !isVerticalWritingMode(styles.writingMode) && textBounds.length > 1) {
++		const merged = [];
++		let cur = null;
++		let curStart = 0;
++		let curEnd = 0;
++		for (let i = 0; i < textBounds.length; i += 1) {
++			const tb = textBounds[i];
++			const span = spanList[i] || [0, 0];
++			if (
++				cur &&
++				Math.abs(tb.bounds.top - cur.bounds.top) <= 2 &&
++				Math.abs(tb.bounds.height - cur.bounds.height) <= 2
++			) {
++				const left = Math.min(cur.bounds.left, tb.bounds.left);
++				const top = Math.min(cur.bounds.top, tb.bounds.top);
++				const right = Math.max(cur.bounds.left + cur.bounds.width, tb.bounds.left + tb.bounds.width);
++				const bottom = Math.max(cur.bounds.top + cur.bounds.height, tb.bounds.top + tb.bounds.height);
++				cur = new TextBounds(value.slice(curStart, span[1]), new Bounds(left, top, right - left, bottom - top));
++				curEnd = span[1];
++			} else {
++				if (cur) merged.push(cur);
++				cur = tb;
++				curStart = span[0];
++				curEnd = span[1];
++			}
++		}
++		if (cur) merged.push(cur);
++		return merged;
++	}
+ 	return textBounds;
+ };
++
+ const getWrapperBounds = (context, node) => {
+ 	const ownerDocument = node.ownerDocument;
+ 	if (ownerDocument) {
+diff --git a/node_modules/html2canvas-pro/dist/html2canvas-pro.js b/node_modules/html2canvas-pro/dist/html2canvas-pro.js
+index e1058ce..ea6ccf1 100644
+--- a/node_modules/html2canvas-pro/dist/html2canvas-pro.js
++++ b/node_modules/html2canvas-pro/dist/html2canvas-pro.js
+@@ -7640,7 +7640,7 @@
+ 	//#region src/core/debugger.ts
+ 	const elementDebuggerAttribute = "data-html2canvas-debug";
+ 	const getElementDebugType = (element) => {
+-		if (typeof element.getAttribute !== "function") return 0;
++		if (!element || typeof element.getAttribute !== "function") return 0;
+ 		switch (element.getAttribute(elementDebuggerAttribute)) {
+ 			case "all": return 1;
+ 			case "clone": return 2;
+@@ -7931,7 +7931,7 @@
+ 				} else if (token.type === 18) {
+ 					if (token.name === "attr") {
+ 						const attr = token.values.filter(isIdentToken);
+-						if (attr.length && attr[0]) anonymousReplacedElement.appendChild(document.createTextNode(node.getAttribute(attr[0].value) || ""));
++						if (node && attr.length && attr[0]) anonymousReplacedElement.appendChild(document.createTextNode(node.getAttribute(attr[0].value) || ""));
+ 					} else if (token.name === "counter") {
+ 						const [counter, counterStyle] = token.values.filter(nonFunctionArgSeparator);
+ 						if (counter && isIdentToken(counter)) {
+@@ -8663,32 +8663,75 @@
+ 		}
+ 	};
+ 	const parseTextBounds = (context, value, styles, node) => {
+-		const textList = breakText(value, styles);
+-		const textBounds = [];
+-		let offset = 0;
+-		textList.forEach((text) => {
+-			if (styles.textDecorationLine.length || text.trim().length > 0) {
+-				if (FEATURES.SUPPORT_RANGE_BOUNDS) {
+-					const clientRects = createRange(node, offset, text.length).getClientRects();
+-					if (clientRects.length > 1) {
+-						const subSegments = segmentGraphemes(text);
+-						let subOffset = 0;
+-						subSegments.forEach((subSegment) => {
+-							textBounds.push(new TextBounds(subSegment, Bounds.fromDOMRectList(context, createRange(node, subOffset + offset, subSegment.length).getClientRects())));
+-							subOffset += subSegment.length;
+-						});
+-					} else textBounds.push(new TextBounds(text, Bounds.fromDOMRectList(context, clientRects)));
++	const textList = breakText(value, styles);
++	const textBounds = [];
++	const spanList = [];
++	let offset = 0;
++	textList.forEach((text) => {
++		if (styles.textDecorationLine.length || text.trim().length > 0) {
++			if (FEATURES.SUPPORT_RANGE_BOUNDS) {
++				const clientRects = createRange(node, offset, text.length).getClientRects();
++				if (clientRects.length > 1) {
++					const subSegments = segmentGraphemes(text);
++					let subOffset = 0;
++					subSegments.forEach((subSegment) => {
++						textBounds.push(new TextBounds(subSegment, Bounds.fromDOMRectList(context, createRange(node, subOffset + offset, subSegment.length).getClientRects())));
++						spanList.push([subOffset + offset, subOffset + offset + subSegment.length]);
++						subOffset += subSegment.length;
++					});
+ 				} else {
+-					const replacementNode = node.splitText(text.length);
+-					textBounds.push(new TextBounds(text, getWrapperBounds(context, node)));
+-					node = replacementNode;
++					textBounds.push(new TextBounds(text, Bounds.fromDOMRectList(context, clientRects)));
++					spanList.push([offset, offset + text.length]);
+ 				}
+-			} else if (!FEATURES.SUPPORT_RANGE_BOUNDS) node = node.splitText(text.length);
+-			offset += text.length;
+-		});
+-		return textBounds;
+-	};
+-	const getWrapperBounds = (context, node) => {
++			} else {
++				const replacementNode = node.splitText(text.length);
++				textBounds.push(new TextBounds(text, getWrapperBounds(context, node)));
++				spanList.push([offset, offset + text.length]);
++				node = replacementNode;
++			}
++		} else if (!FEATURES.SUPPORT_RANGE_BOUNDS) node = node.splitText(text.length);
++		offset += text.length;
++	});
++	/* RTL/bidi line merge — بندمج كلمات السطر البصري الواحد في صندوق واحد
++	 * عشان السطر كله يترسم في fillText واحد، وساعتها خوارزمية bidi بتاعة
++	 * الكانفاس بتحل السطر زي المتصفح بالظبط. الرسم كلمة-كلمة كان بيحل كل
++	 * كلمة معزولة فبيرسم الأقواس اللي جوه الجمل اللاتينية في فقرة عربية
++	 * معكوسة «(of Units)» بتطلع «)of Units(» — وده كان «الأقواس اتلغبططت».
++	 * بناخد نص السطر الأصلي من قيمته بالمسافات، وبنفلتر الرسم بالغرافيم
++	 * (letterSpacing ≠ 0) والكتابة الرأسية زي ما هي. */
++	if (styles.letterSpacing === 0 && !isVerticalWritingMode(styles.writingMode) && textBounds.length > 1) {
++		const merged = [];
++		let cur = null;
++		let curStart = 0;
++		let curEnd = 0;
++		for (let i = 0; i < textBounds.length; i += 1) {
++			const tb = textBounds[i];
++			const span = spanList[i] || [0, 0];
++			if (
++				cur &&
++				Math.abs(tb.bounds.top - cur.bounds.top) <= 2 &&
++				Math.abs(tb.bounds.height - cur.bounds.height) <= 2
++			) {
++				const left = Math.min(cur.bounds.left, tb.bounds.left);
++				const top = Math.min(cur.bounds.top, tb.bounds.top);
++				const right = Math.max(cur.bounds.left + cur.bounds.width, tb.bounds.left + tb.bounds.width);
++				const bottom = Math.max(cur.bounds.top + cur.bounds.height, tb.bounds.top + tb.bounds.height);
++				cur = new TextBounds(value.slice(curStart, span[1]), new Bounds(left, top, right - left, bottom - top));
++				curEnd = span[1];
++			} else {
++				if (cur) merged.push(cur);
++				cur = tb;
++				curStart = span[0];
++				curEnd = span[1];
++			}
++		}
++		if (cur) merged.push(cur);
++		return merged;
++	}
++	return textBounds;
++};
++
++const getWrapperBounds = (context, node) => {
+ 		const ownerDocument = node.ownerDocument;
+ 		if (ownerDocument) {
+ 			const wrapper = ownerDocument.createElement("html2canvaswrapper");

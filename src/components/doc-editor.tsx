@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Eraser,
@@ -8,12 +8,16 @@ import {
   Undo2,
   Redo2,
   Copy,
+  Radio as RadioIcon,
   Eye,
+  EyeOff,
   Download,
   FileUp,
   FileText,
   Images,
   Loader2,
+  Presentation,
+  RefreshCw,
   X,
   PanelTopClose,
   PanelTopOpen,
@@ -28,6 +32,26 @@ import {
   ArrowLeft,
   ZoomIn,
   ZoomOut,
+  Sparkles,
+  QrCode,
+  Mic,
+  Signature,
+  ChevronLeft,
+  ChevronRight,
+  AudioLines,
+  PenLine,
+  FileCode2,
+  Lock,
+  Highlighter,
+  Share2,
+  ChevronsLeft,
+  Video as VideoIcon,
+  Users as UsersIcon,
+  MessageCircle,
+  MonitorUp,
+  Hand,
+  BarChart3,
+  Wand2,
 } from "lucide-react";
 import {
   PAGE_H,
@@ -42,6 +66,9 @@ import {
   deleteDoc,
   compressImageFile,
   convertEquationsInRoot,
+  ensureKatex,
+  preloadKatex,
+  upgradePendingMath,
   pdfToPageImages,
   downloadPageImagesAsFiles,
   downloadPagesAsMergedPdf,
@@ -58,6 +85,7 @@ import {
   ensureTrailingParagraph,
   removeLegacyDuplicateImages,
   stripLegacyCleanViewClasses,
+  normalizeLegacyFloatMargins,
   purgeLegacyCleanViewStorage,
   removeAdjacentDuplicateImages,
   removeIconImages,
@@ -85,6 +113,12 @@ import {
   type TrashedDoc,
   type PdfPageImage,
   type ClipSegment,
+  applyAutoDir,
+  resetDirsForParagraphSplit,
+  applyFontSizeInContent,
+  applyFontSizeToAllContent,
+  isExportSignatureEnabled,
+  setExportSignatureEnabled,
 } from "@/lib/doc-utils";
 import {
   buildPdfPages,
@@ -93,28 +127,108 @@ import {
   auditPages,
   type BuiltPages,
 } from "@/lib/paginate";
+import { detectConvKind } from "@/lib/convert-core";
+import {
+  LiveRoomEngine,
+  isValidRoomCode,
+  isReservedName,
+  normalizeRoomCode,
+  fmtLiveDur,
+  DEFAULT_LIVE_CFG,
+  type LiveMember,
+  type LivePermKind,
+  type LivePerms,
+  type LiveRequest,
+  type LiveRoomMode,
+  type LiveCfg,
+  type LiveChatMsg,
+  type LiveDmMsg,
+  type LiveJoinReq,
+  type LivePoll,
+} from "@/lib/live-room";
+import LiveRoomModal, { type LiveRoomInfo } from "./live-room-modal";
+import LiveVideoGrid, { type LiveStreamItem } from "./live-video-grid";
+import LiveDmPopup from "./live-dm-popup";
+import PwaInstallBanner from "./pwa-install-banner";
+
+/* أسماء الصلاحيات للرسايل — عربية واضحة (طلب المستخدم) */
+const LIVE_KIND_LABEL: Record<LivePermKind, string> = {
+  write: "الكتابة",
+  mic: "المايك",
+  cam: "الكاميرا",
+};
 import PreviewModal from "./preview-modal";
 import PdfUploadDialog from "./pdf-upload-dialog";
+import ConvertFileDialog from "./convert-dialog";
 import ConfirmDialog from "./confirm-dialog";
 import ImageLayoutDialog from "./image-layout-dialog";
 import DocsSidebar from "./docs-sidebar";
+
+/* ---------- أنواع Web Speech API الخفيفة (الكتابة بالصوت — طلب المستخدم) ----------
+ * مش موجودة في lib.dom القياسية فبنعرّفها محليًا من غير أي مكتبة:
+ * كروم وإيدج وسفاري الحديث بيدعموا الميزة، والمتصفحات التانية بياخدوا
+ * رسالة ودودة إن الميزة مش متاحة (من غير أي كسر في البرنامج) */
+interface SpeechResultItem {
+  isFinal: boolean;
+  length: number;
+  0: { transcript: string };
+}
+interface SpeechEventLike {
+  resultIndex: number;
+  results: { length: number; [i: number]: SpeechResultItem };
+}
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start(): void;
+  stop(): void;
+  abort(): void;
+  onresult: ((e: SpeechEventLike) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+const getSpeechRecognitionCtor = (): SpeechRecognitionCtor | null => {
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+};
 import SplitPane, { type SplitPaneHandle } from "./split-pane";
 
-/* ألوان جاهزة شيك للنص — قايمة سريعة + لون من عندك */
+/* ألوان جاهزة شيك للنص — قايمة كبيرة مترتبة (صفي، دافي، أخضر، أزرق، وردي) + لون من عندك */
 const TEXT_COLORS: { hex: string; name: string }[] = [
   { hex: "#1a1a1a", name: "أسود (اللون العادي)" },
+  { hex: "#374151", name: "رمادي غامق" },
+  { hex: "#6b7280", name: "رمادي" },
+  { hex: "#d1d5db", name: "فضي فاتح" },
+  { hex: "#ffffff", name: "أبيض" },
+  { hex: "#78350f", name: "بني غامق" },
+  { hex: "#b45309", name: "جوزي" },
   { hex: "#dc2626", name: "أحمر" },
+  { hex: "#991b1b", name: "عنابي غامق" },
   { hex: "#ea580c", name: "برتقاني" },
-  { hex: "#d97706", name: "عنابي/كهرماني" },
-  { hex: "#65a30d", name: "زيتوني" },
+  { hex: "#fb923c", name: "برتقالي فاتح" },
+  { hex: "#f59e0b", name: "كهرماني" },
+  { hex: "#fbbf24", name: "أصفر ذهبي" },
+  { hex: "#fef08a", name: "أصفر فاتح" },
+  { hex: "#166534", name: "أخضر غامق" },
   { hex: "#16a34a", name: "أخضر" },
-  { hex: "#0d9488", name: "تركواز" },
+  { hex: "#65a30d", name: "زيتوني" },
+  { hex: "#a3e635", name: "ليموني" },
+  { hex: "#4ade80", name: "أخضر فاتح" },
+  { hex: "#0c4a6e", name: "أزرق بحري غامق" },
+  { hex: "#1d4ed8", name: "أزرق" },
   { hex: "#0284c7", name: "سماوي" },
+  { hex: "#38bdf8", name: "أزرق فاتح" },
   { hex: "#7c3aed", name: "بنفسجي" },
+  { hex: "#a78bfa", name: "ليلكي" },
   { hex: "#c026d3", name: "فوشيا" },
   { hex: "#db2777", name: "بينك" },
-  { hex: "#78350f", name: "بني" },
-  { hex: "#6b7280", name: "رمادي" },
+  { hex: "#f472b6", name: "بينك فاتح" },
 ];
 
 /* أصغر عرض مسموح للصورة بالبيكسل (عرض CSS جوه الورقة) — نفس الحد في المقابض والزووم */
@@ -155,6 +269,10 @@ const DL_TOAST_ID = "pdf-dl-progress";
 const DL_CONT_TOAST_ID = "pdf-dl-continuous";
 /* تنزيل صفحات الـ PDF من حوار الرفع (صور لوحدها / ملف PDF مجمّع) */
 const PDF_PAGES_DL_ID = "pdf-pages-dl";
+/* خيار «إظهار/إخفاء مربع العنوان والتاريخ» — محفوظ في localStorage (طلب المستخدم):
+ * المربع مخفي تلقائيًا من أول مرة، و«1» = المستخدم طلبه ظاهر بنفسه،
+ * و«0» أو مفيش قيمة = مخفي من المحرر ومن الملف مع بعض */
+const HEADER_PREF_KEY = "ar-doc-header-hidden";
 const UNDO_TOAST_ID = "hist-undo";
 const REDO_TOAST_ID = "hist-redo";
 
@@ -165,6 +283,28 @@ interface ConfirmState {
   danger: boolean;
   action: () => void;
 }
+
+/* ساعة وتاريخ مربع العنوان — كومبوننت صغير معزول بيتحدث لوحده كل 5 ثواني:
+ * التحديث كان بيعيد رسم المحرر كله كل شوية وده كان سبب «البرنامج بيرعش» على التلفون
+ * وأول رسمة بتكون بنص محايد («...») عشان الـ hydration ما يتعارضش مع توقيت السيرفر */
+const HeaderClock = memo(function HeaderClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <>
+      <span className="dh-dot" aria-hidden />
+      <span className="dh-date">
+        {now ? `${formatDayName(now)}، ${formatFullDate(now)}` : "..."}
+      </span>
+      <span className="dh-dot" aria-hidden />
+      <span className="dh-time">{now ? formatClock(now) : "--:--"}</span>
+    </>
+  );
+});
 
 export default function DocEditor() {
   /* ---------- state ---------- */
@@ -180,13 +320,96 @@ export default function DocEditor() {
   // مواقع الفواصل للعدّ بتاع «صفحة X من Y» في التولبار — ref مش state
   // لأن مفيش حاجة بتترسم منها على الورقة بعد شيل شريط الفواصل
   const breaksRef = useRef<number[]>([]);
-  const [now, setNow] = useState<Date | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPages, setPreviewPages] = useState<HTMLElement[]>([]);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   /* التنزيل المتواصل — ملف واحد من غير فواصل (زرار لوحده) */
   const [downloadingCont, setDownloadingCont] = useState(false);
+  /* تنزيل ملف Word (.docx) — نص وصور قابلين للتعديل في برنامج الوورد */
+  const [downloadingWord, setDownloadingWord] = useState(false);
+  /* تنزيل ملف PowerPoint (.pptx) — شرائح نص وصور قابلين للتعديل */
+  const [downloadingPptx, setDownloadingPptx] = useState(false);
+  /* تنزيل صفحة الويب التفاعلية (.html) — طلب المستخدم */
+  const [downloadingHtml, setDownloadingHtml] = useState(false);
+  /* حوار تحويل الملفات — ارفع أي ملف وحوّله لأي صيغة */
+  const [convOpen, setConvOpen] = useState(false);
+  /* ---------- الغرفة المشتركة المباشرة (Live Room) — طلب المستخدم ----------
+   * بث لايف من جهاز لجهاز بـ PeerJS (CDN مجاني) — بيشتغل على المستند الرئيسي */
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [liveInfo, setLiveInfo] = useState<LiveRoomInfo>({ status: "idle" });
+  const [liveRequests, setLiveRequests] = useState<LiveRequest[]>([]);
+  const [liveStreams, setLiveStreams] = useState<LiveStreamItem[]>([]);
+  const [liveLocalStream, setLiveLocalStream] = useState<MediaStream | null>(null);
+  const liveEngineRef = useRef<LiveRoomEngine | null>(null);
+  /* قفل ضغط زرار المايك/الكاميرا — عشان مفيش تعليق ولا طلبات مزدوجة (طلب المستخدم) */
+  const liveMediaBusyRef = useRef(false);
+  const liveSendTimerRef = useRef(0);
+  const liveLastEditAtRef = useRef(0);
+  const liveLastSentRef = useRef("");
+  const liveAutoJoinCodeRef = useRef("");
+  /* غرفة الانتظار — طلبات دخول مستنية موافقة المشرف (طلب المستخدم) */
+  const [liveJoinReqs, setLiveJoinReqs] = useState<LiveJoinReq[]>([]);
+  /* شات الغرفة العام (طلب المستخدم) */
+  const [liveChat, setLiveChat] = useState<LiveChatMsg[]>([]);
+  /* الرسائل الخاصة DM — رسايل + غير مقروء + مع مين مفتوح (طلب المستخدم) */
+  const [liveDmMsgs, setLiveDmMsgs] = useState<Record<string, LiveDmMsg[]>>({});
+  const [liveDmUnread, setLiveDmUnread] = useState<Record<string, number>>({});
+  const [liveDmWith, setLiveDmWith] = useState<{ id: string; name: string } | null>(null);
+  const liveDmWithRef = useRef<{ id: string; name: string } | null>(null);
+  /* التصويت السريع Quick Poll — بطاقة لايف للضيف ونتايج للمشرف (طلب المستخدم) */
+  const [livePoll, setLivePoll] = useState<LivePoll | null>(null);
+  /* رفع إيد ✋ — حالة زرار الضيف (طلب المستخدم) */
+  const [liveHandUp, setLiveHandUp] = useState(false);
+  /* مزامنة التمرير — مؤخر إرسال نسبة السكرول للمشرف (طلب المستخدم) */
+  const liveScrollTimerRef = useRef(0);
+  /* مشاركة الشاشة — ستريم الضيوف + حالة المشرف (طلب المستخدم) */
+  const [liveScreenStream, setLiveScreenStream] = useState<MediaStream | null>(null);
+  const [liveScreenActive, setLiveScreenActive] = useState(false);
+  const [liveScreenMin, setLiveScreenMin] = useState(false);
+  const screenVideoRef = useRef<HTMLVideoElement>(null);
+  const [screenSupported, setScreenSupported] = useState(false);
+  /* عداد مدة البث — يتزامن مع المشرف (طلب المستخدم) */
+  const [liveElapsed, setLiveElapsed] = useState(0);
+  /* QR تثبيت التطبيق — زرار في القائمة الرئيسية (طلب المستخدم) */
+  const [installQrOpen, setInstallQrOpen] = useState(false);
+  const [installQrUrl, setInstallQrUrl] = useState("");
+  /* ---------- زرار QR Code — رفع سحابي ورابط قصير وكود واحد بس ---------- */
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrBusy, setQrBusy] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const [qrHadImages, setQrHadImages] = useState(false);
+  const [qrPacked, setQrPacked] = useState(false);
+  const [qrTooBig, setQrTooBig] = useState(false);
+  /* ---------- حماية صفحة الويب بكلمة سر (اختيارية قبل التحميل) ---------- */
+  const [htmlPwOpen, setHtmlPwOpen] = useState(false);
+  const [htmlPw, setHtmlPw] = useState("");
+  /* ---------- تثبيت التطبيق (PWA) ---------- */
+  const [installEvt, setInstallEvt] = useState<{ prompt: () => void } | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  /* ---------- الكتابة بالصوت + التسجيل الصوتي (طلب المستخدم) ---------- */
+  const [micActive, setMicActive] = useState(false);
+  const micRef = useRef<SpeechRecognitionLike | null>(null);
+  const micActiveRef = useRef(false);
+  /* قايمة المايك بخيارين: كتابة الكلام / تسجيل صوتي ينزل ملف */
+  const [micMenuOpen, setMicMenuOpen] = useState(false);
+  const [micMenuPos, setMicMenuPos] = useState({ top: 0, right: 0 });
+  const micMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  /* قايمة «كل الأدوات» المنسدلة — كل الأدوات اللي مش في الشريط المختصر (طلب المستخدم) */
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreTarget, setMoreTarget] = useState<"main" | "split">("main");
+  /* كشف الموبايل والكيبورد المفتوح — بنبطّئ الشغل التقيل وقت الكتابة عشان
+   * الكتابة على التلفون تبقى ناعمة والبرنامج مهنجش (طلب المستخدم) */
+  const mobileRef = useRef(false);
+  const kbOpenRef = useRef(false);
+  const saveDeferRef = useRef(0);
+  /* تسجيل صوتي حقيقي بيتنزل ملف على الجهاز */
+  const [audioActive, setAudioActive] = useState(false);
+  const audioRecRef = useRef<MediaRecorder | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  /* ---------- مفتاح توقيع الملفات المنزلة (طلب المستخدم) ---------- */
+  const [sigEnabled, setSigEnabled] = useState(true);
   const [upload, setUpload] = useState<UploadState>(UPLOAD_IDLE);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [imgLayout, setImgLayout] = useState<{ open: boolean; urls: string[] }>({
@@ -199,6 +422,16 @@ export default function DocEditor() {
   const [imgDel, setImgDel] = useState<{ x: number; y: number } | null>(null);
   // زرار خفي/إظهار شريط الأدوات — لما يختفي بيبقى فيه مساحة كتابة أكبر
   const [barHidden, setBarHidden] = useState(false);
+  // زوم الكتابة بالصوابع — تكبير وتصغير منطقة الكتابة بإصصين (طلب المستخدم)
+  // والزوم أثناء القرص بيتطبق على الـ DOM مباشرة من غير أي ريندر —
+  // الريندر وقت القرص كان بيعيد رسم المحرر كله وده سبب «بيرعش وبيهنج» على التلفون
+  const [editorZoom, setEditorZoom] = useState(1);
+  const editorZoomRef = useRef(1);
+  const pinchRef = useRef<{ d0: number; m0: { x: number; y: number }; z0: number; mode: "zoom" | "pan" | null; mid: { x: number; y: number } | null } | null>(null);
+  // مراجع الزوم الحية: الغلاف اللي بيتحكم في مقاس السكرول + شارة النسبة + قيم القياس الحالية
+  const zoomWrapRef = useRef<HTMLDivElement>(null);
+  const zoomTipRef = useRef<HTMLDivElement>(null);
+  const scaleRef = useRef(1);
   // تحديد الصورة عشان تغيير مقاسها بالماوس — الإطار والمقابض بإحداثيات الشاشة
   const [imgSel, setImgSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   // شريط أدوات الصورة العائم: المحاذاة الحالية + نسبة الزووم + شارة المقاس أثناء السحب
@@ -228,15 +461,27 @@ export default function DocEditor() {
   const [colorOpen, setColorOpen] = useState(false);
   const [colorSource, setColorSource] = useState<"main" | "split" | null>(null);
   const [colorPos, setColorPos] = useState({ top: 0, right: 0 });
+  // شريط حجم الخط — القيمة بتلحق الكلام المحدد بالماوس، والسحب يكبر أو يصغر على طول
+  const [fontSizeVal, setFontSizeVal] = useState(17);
+  // السحب الجاري للشريط — السحب الواحد كله خطوة رجوع واحدة
+  const fontSizeDragRef = useRef(false);
   // ملء الشاشة — الصفحة كلها بتحتل الشاشة، والزرار بيتحول لزرار خروج
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   /* ---------- refs ---------- */
+  // شريط تقدم القراءة في أعلى الصفحة — بيتملّى مع السكرول (طلب المستخدم)
+  const edProgRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   // غلاف منطقة التحرير في وضع الانقسام — الفاصل بيغير عرض النصين جواه
   const splitWrapRef = useRef<HTMLDivElement>(null);
   const transformRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
+  /* مربع العنوان والتاريخ والوقت: مخفي تلقائيًا من الأول (طلب المستخدم — «مخفي تلقاءي
+   * انت ظاهره ليه») — وبيظهر بس لما المستخدم يطلبه من قايمة «الكل»، والاختيار بيفضل
+   * محفوظ، والإخفاء بيشتغل في المحرر وفي الملف اللي بينزل مع بعض */
+  const [headerVisible, setHeaderVisible] = useState(false);
+  // مرجع فوري للقراءة جوه مسارات البناء والتصدير من غير closures قديمة
+  const headerVisibleRef = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   // عرض الورقة الحالي — المرجع اللي كل عمليات البناء بتقراه (مفيش closures قديمة)
@@ -347,13 +592,20 @@ export default function DocEditor() {
     };
   }, [updateImageCounts]);
 
-  /* ---------- empty state helper (placeholder ghost fix) ---------- */
+  /* ---------- empty state helper (placeholder ghost fix) ----------
+   * ⚡ الأداء: كان بنستخدم innerText على كل نبضة كتابة — innerText بيفرض
+   * حساب تخطيط (layout) كامل للمستند في كل حرف ومع الصور الكبيرة ده كان
+   * سبب تهنيج حقيقي على الأجهزة الضعيفة. دلوقتي textContent (مش بيحسب
+   * تخطيط خالص) + بنغيّر الكلاس بس لما الحالة تتغير فعلًا */
   const syncEmptyState = useCallback(() => {
     const content = contentRef.current;
     if (!content) return;
     const empty =
-      content.innerText.trim() === "" && content.querySelectorAll("img").length === 0;
-    content.classList.toggle("is-empty", empty);
+      (content.textContent ?? "").trim() === "" &&
+      content.querySelectorAll("img").length === 0;
+    if (empty !== content.classList.contains("is-empty")) {
+      content.classList.toggle("is-empty", empty);
+    }
     // قفل أغلفة الصور — الكلام ما يقدرش يتحبس جواها (سبب «الكلام متلغبط»)
     hardenImageShells(content);
     // فقرة للكتابة بعد آخر صورة دايمًا — الكيرت بينزل تحت الصورة من غير معركة
@@ -382,6 +634,7 @@ export default function DocEditor() {
           title: titleRef.current,
           now: new Date(),
           paperW: paperWRef.current,
+          showHeader: headerVisibleRef.current,
         })
       );
     } catch (err) {
@@ -394,9 +647,20 @@ export default function DocEditor() {
 
   const scheduleRefresh = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    // debounce ذكي: المستندات الكبيرة (50+ صفحة) تاخد فسحة أكتر عشان مفيش تهنيج
-    const delay = lastBuildMsRef.current > 250 ? 1100 : 550;
-    refreshTimerRef.current = setTimeout(() => {
+    /* ⚡ debounce ذكي مرفوع: بناء صفحات الـPDF بيقيس كل بلوك في مسرح مخفي
+     * (عمليات تخطيط متتالية) — مع المستندات الكبيرة ده كان بيجمد الكتابة
+     * نص ثانية بعد كل وقفة. وعلى الموبايل المهلة أطول خالص (طلب المستخدم:
+     * «البرنامج بيهنج لما اشغله على التلفون») — ولو الكيبورد مفتوحة
+     * بنأجل البناء خالص لحد ما تقفل عشان الكتابة ما تتقطعش أبدًا */
+    const isMobile = mobileRef.current;
+    const delay = lastBuildMsRef.current > 250
+      ? (isMobile ? 2600 : 1600)
+      : (isMobile ? 1400 : 850);
+    refreshTimerRef.current = setTimeout(function tick() {
+      if (kbOpenRef.current) {
+        refreshTimerRef.current = setTimeout(tick, 1200);
+        return;
+      }
       refreshTimerRef.current = null;
       refreshBreaks();
     }, delay);
@@ -503,6 +767,43 @@ export default function DocEditor() {
       duration: 2500,
     });
   }, [applyHistoryState, snapshotState]);
+
+  /* ---------- Ctrl+Z / Ctrl+Y = نفس التاريخ بتاع المحرر بالظبط ----------
+   * من غير التوجيه ده، التراجع الأصلي بتاع المتصفح كان بيلخبط:
+   * تعديلات الـ AI والعمليات البرمجية (تلوين، مسح سطر، استبدال) بتتعمل
+   * على الـ DOM مباشرة فما بتتسجلش في ستاك التراجع الأصلي، والمتصفح
+   * كان بيرجع للعملية الأصلية القديمة (زي لصق المحتوى كله) فالكلام بيختفي.
+   * دلوقتي: Ctrl+Z بيرجع خطوة التاريخ بتاعة المحرر (زي زرار الرجوع
+   * بالظبط — خطوة واحدة تغطي أمر AI كامل)، وCtrl+Y أو Ctrl+Shift+Z
+   * بيعيدوا. والحقوق المحفوظة:
+   * • لو الفوكس في مربع كتابة عادي (عنوان/بانل AI) — التراجع الأصلي بتاعه
+   * • النص التاني ليه تاريخ مستقل بنفس الاختصارات */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      const isUndo = key === "z" && !e.shiftKey;
+      const isRedo = key === "y" || (key === "z" && e.shiftKey);
+      if (!isUndo && !isRedo) return;
+      const t = e.target as HTMLElement | null;
+      /* مربعات الكتابة العادية (مش contenteditable) — التراجع الأصلي أحسن ليها */
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const splitEl = splitApiRef.current?.getContentEl() ?? null;
+      const ae = document.activeElement;
+      if (splitEl && ae && splitEl.contains(ae)) {
+        if (isUndo) splitApiRef.current?.undo();
+        else splitApiRef.current?.redo();
+        return;
+      }
+      if (isUndo) historyUndo();
+      else historyRedo();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [historyUndo, historyRedo]);
 
   /* ---------- قايمة المستندات — بتجيب كل المستندات المحفوظة من كل المصادر ---------- */
   const refreshDocsList = useCallback(() => {
@@ -725,7 +1026,29 @@ export default function DocEditor() {
   /* ---------- mount: load last document — من IndexedDB (بيشيل الكبير) أو localStorage ---------- */
   useEffect(() => {
     let alive = true;
-    setNow(new Date());
+    // كاتكس (280KB) بيتحمل في الخلفية أول ما البرنامج يفتح — من غير ما
+    // يحجب التشغيل أبدًا، وجاهز قبل ما المستخدم يلمس زرار المعادلة
+    preloadKatex();
+    // لو حصل crash قبل كده وجرب تاني اشتغل — نمسح علامة التحميل عشان
+    // أول ضغطة «جرّب تاني» جاية تاخد المحاولة الكاملة
+    try {
+      sessionStorage.removeItem("notes.err.reload");
+    } catch {
+      /* ignore */
+    }
+    // لما كاتكس يخلص تحميل: أي معادلة مؤجلة اتلصقت/اتحولت قبل ما يخلص
+    // بتاخد شكلها الحقيقي فورًا (قفل ثغرة التوقيت)
+    void ensureKatex()
+      .then(() => {
+        if (!alive) return;
+        const c = contentRef.current;
+        if (c && upgradePendingMath(c) > 0) {
+          syncEmptyState();
+          settleHistory();
+          markDirty();
+        }
+      })
+      .catch(() => {});
     // بقايا مفتاح وضع عرض PDF اتشال من البرنامج — بينضف من التخزين أول ما البرنامج يفتح
     purgeLegacyCleanViewStorage();
     void (async () => {
@@ -743,10 +1066,21 @@ export default function DocEditor() {
           // دي كانت بتظهر «صور وانت ملصقتهاش» وعند الريفريش بتتراكم كل شوية
           // + كلاسات وضع عرض PDF قديم اتشال من البرنامج — بتنضف مرة واحدة وبتتحفظ
           const stripped = stripLegacyCleanViewClasses(contentRef.current);
+          // هامش لزقة الصور القديم (-50px) بقى 0px — الحشو نفسه بقى 8px من أصله
+          const floatFixed = normalizeLegacyFloatMargins(contentRef.current);
           const dupes =
             removeLegacyDuplicateImages(contentRef.current) +
             removeAdjacentDuplicateImages(contentRef.current);
-          if (dupes > 0 || stripped > 0) {
+          // بقايا «فاصل شريحة» من وضع العرض القديم اللي اتشال من البرنامج —
+          // بننضفها من المستند نفسه مرة واحدة عشان ما تفضلش ظاهرة خط منقط
+          let slideBreaks = 0;
+          contentRef.current
+            .querySelectorAll("hr.slide-break")
+            .forEach((n) => {
+              n.remove();
+              slideBreaks += 1;
+            });
+          if (dupes > 0 || stripped > 0 || floatFixed > 0 || slideBreaks > 0) {
             saveDoc({
               id: doc.id,
               title: doc.title,
@@ -817,8 +1151,11 @@ export default function DocEditor() {
       refreshDocsList();
       if (typeof window !== "undefined" && window.innerWidth >= 1180) setSidebarOpen(true);
       // أول قياس بعد تحميل الخطوط والصور — الصور بتتحمل متأخر فبنقيس تاني بعد ما تخلص
+      // ⚡ بنستخدم scheduleRefresh (بنفس تأجيلاته الذكية على الموبايل) بدل قياس
+      // مباشر يعمل layout كامل للمستند في نفس لحظة الفتح — عشان البرنامج يفتح
+      // على طول وعدّاد الصفحات يظبط بعد ثانية براحه
       document.fonts.ready.then(() => {
-        if (alive) refreshBreaks();
+        if (alive) scheduleRefresh();
       });
       // فتح البرنامج بيرجّعك مطرح ما كنت واقف في آخر مستند — بنستنى الصفحات تترتب الأول
       if (savedTop !== null) {
@@ -837,11 +1174,142 @@ export default function DocEditor() {
 
   }, [resetHistory, refreshBreaks, scheduleRefresh, syncEmptyState, refreshDocsList, restoreSavedPosition]);
 
-  /* ---------- live clock (من غير ثواني) ---------- */
+  /* ---------- شريط تقدم القراءة — أعلى الشاشة بيملى مع السكرول زي صفحة الويب بالظبط ---------- */
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 5000);
-    return () => clearInterval(t);
+    const el = scrollAreaRef.current;
+    if (!el) return;
+    let raf = 0;
+    let ticking = false;
+    const upd = () => {
+      ticking = false;
+      const max = el.scrollHeight - el.clientHeight;
+      const p = max > 4 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0;
+      if (edProgRef.current) edProgRef.current.style.width = `${(p * 100).toFixed(1)}%`;
+    };
+    const onScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        raf = requestAnimationFrame(upd);
+      }
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    upd();
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(raf);
+    };
   }, []);
+
+  /* ---------- زوم الكتابة بالصوابع: إصصين على منطقة الكتابة يكبروا الورقة أو يصغروها ----------
+   * (طلب المستخدم) — إصلاح «بيعلق وبيرعش وبيهنج» و«السحب يمين وشمال مش بيتحرك»:
+   * 1) أثناء القرص بنطبّق الزوم فورًا على transform الورقة مباشرة (GPU) — صفر ريندر
+   *    وصفر rAF (الـ rAF اللي كان بيعلق كان بيخلي الزوم ميت جمود لو الإطار اتأخر)،
+   *    ومقاس السكرول بيثبت مرة واحدة لما الصوابع ترف (ريندر واحد بس — مفيش نطّة).
+   * 2) بنقرا نية اللمسة: لو الصوابع بتبعد/بتقرب = زوم (نمنع سكرول المتصفح)،
+   *    ولو بتمشي مع بعض يمين أو شمال = سكرول طبيعي بنسيبه للمتصفح يتحكم فيه —
+   *    وtouch-action: pan-x pan-y على المنطقة بتمنع زوم الصفحة بتاع المتصفح وبتسمح
+   *    بالسحب الأفقي والرأسي العادي في كل الاتجاهات. */
+  useEffect(() => {
+    const el = scrollAreaRef.current;
+    const tf = transformRef.current;
+    const tip = zoomTipRef.current;
+    if (!el || !tf || !tip) return;
+    const dist = (t: TouchList) =>
+      Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const mid = (t: TouchList) => ({
+      x: (t[0].clientX + t[1].clientX) / 2,
+      y: (t[0].clientY + t[1].clientY) / 2,
+    });
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        /* لو في نص متحدد دلوقتي — الصوابع دي غالباً بتجّر مقابض التحديد،
+         * ممنوع ناخدها زوم (طلب المستخدم: «لو اتكيت تكة مطولة وحدد
+         * علي أي كلام يتحدد معايا مش يكبر الكلام») */
+        const sel = window.getSelection?.();
+        if (sel && !sel.isCollapsed) {
+          pinchRef.current = null;
+          return;
+        }
+        const m = mid(e.touches);
+        pinchRef.current = {
+          d0: dist(e.touches),
+          m0: m,
+          z0: editorZoomRef.current,
+          mode: null,
+          mid: m,
+        };
+      } else {
+        pinchRef.current = null;
+      }
+    };
+    const onMove = (e: TouchEvent) => {
+      const p = pinchRef.current;
+      if (!p || e.touches.length !== 2) return;
+      const d = dist(e.touches);
+      const m = mid(e.touches);
+      if (p.mode === "pan") return; // سحب عادي — المتصفح بيتحكم في السكرول بالكامل
+      if (!p.mode) {
+        /* قفل النية أول ما الحركة توضح: تبعد/تقرب = زوم، تتحرك مع بعض = سحب */
+        const dz = Math.abs(d - p.d0);
+        const dm = Math.hypot(m.x - p.m0.x, m.y - p.m0.y);
+        if (dz > 9) p.mode = "zoom";
+        else if (dm > 13) p.mode = "pan";
+        else return;
+        if (p.mode === "pan") return;
+        e.preventDefault();
+        tip.textContent = `${Math.round(editorZoomRef.current * 100)}%`;
+        tip.style.opacity = "1";
+      } else {
+        e.preventDefault();
+      }
+      const ratio = d / Math.max(1, p.d0);
+      const z = Math.min(2.5, Math.max(0.5, Math.round(p.z0 * ratio * 100) / 100));
+      if (z === editorZoomRef.current) return;
+      /* تثبيت النقطة اللي بين القرص — الزوم بيبقى حوالين مكان إصصيك مش
+       * حوالين راس الورقة، وده كان سبب «بيكبر وبيحدد المكان غلط» على التلفون:
+       * بنحسب نقطة المحتوى اللي تحت منتصف الصوابع قبل التغيير وبنظبط
+       * السكرول بعد التغيير عشان النقطة دي تفضل مكانها */
+      const rectB = tf.getBoundingClientRect();
+      const f0 = scaleRef.current * editorZoomRef.current;
+      const px = (m.x - rectB.left) / Math.max(0.0001, f0);
+      const py = (m.y - rectB.top) / Math.max(0.0001, f0);
+      /* الزوم فورًا على الـ transform بس — GPU صافي من غير layout ولا ريندر،
+       * ومفيش rAF في السكة عشان الزوم عمره ما يقف جمود لو إطار اتأخر */
+      editorZoomRef.current = z;
+      tf.style.transform = `scale(${scaleRef.current * z})`;
+      const f1 = scaleRef.current * z;
+      el.scrollLeft += px * (f1 - f0);
+      el.scrollTop += py * (f1 - f0);
+      p.mid = m;
+      tip.textContent = `${Math.round(z * 100)}%`;
+    };
+    const onEnd = () => {
+      const p = pinchRef.current;
+      pinchRef.current = null;
+      if (p?.mode !== "zoom") return;
+      tip.style.opacity = "0";
+      /* الصوابع رفعت — بنثبت الزوم النهائي في الState مرة واحدة (ريندر واحد بس)
+       * فمقاس السكرول (عرض/طول الغلاف) يترتب على نفس القيمة اللي شايفها المستخدم.
+       * تثبيت نقطة القرص حصل سكة سكة أثناء الحركة فوق — المقاسات هنا بتترتب عليها */
+      setEditorZoom(editorZoomRef.current);
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd, { passive: true });
+    el.addEventListener("touchcancel", onEnd, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }, []);
+
+  /* مزامنة قيم القياس الحية للزوم (النسبة) — قراءة فورية في أي لمسة */
+  useEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
+
 
   /* ---------- resize observers: scale + paper height ---------- */
   useEffect(() => {
@@ -907,6 +1375,29 @@ export default function DocEditor() {
         const sel = window.getSelection();
         if (sel && sel.rangeCount > 0 && sel.anchorNode && contentRef.current?.contains(sel.anchorNode)) {
           lastRangeRef.current = sel.getRangeAt(0).cloneRange();
+          /* شريط حجم الخط بيلحق التحديد: قيمة الشريط بتقول حجم الكلام المحدد
+           * عشان المستخدم يجرّ من الحجم الحالي مش من رقم غريب.
+           * وقت السحب المباشر بنتجنب المزامنة عشان الشريط ميتضربش مع إيد المستخدم،
+           * وبنقرا الحجم من أول عنصر جوه التحديد مش من غلاف الورقة */
+          if (!fontSizeDragRef.current) {
+            const r = sel.getRangeAt(0);
+            const sc = r.startContainer;
+            let probe: HTMLElement | null = null;
+            if (sc.nodeType === Node.TEXT_NODE) {
+              probe = sc.parentElement;
+            } else {
+              const c = sc.childNodes[r.startOffset] ?? null;
+              probe = c
+                ? c.nodeType === Node.TEXT_NODE
+                  ? c.parentElement
+                  : (c as HTMLElement)
+                : (sc.parentElement ?? null);
+            }
+            if (probe && contentRef.current?.contains(probe)) {
+              const fs = parseFloat(getComputedStyle(probe).fontSize);
+              if (fs > 4 && fs < 90) setFontSizeVal(Math.round(fs));
+            }
+          }
         }
         updateCurrentPage();
       });
@@ -966,6 +1457,7 @@ export default function DocEditor() {
         title: splitApiRef.current?.getTitle() ?? "",
         now: new Date(),
         paperW: w,
+        showHeader: headerVisibleRef.current,
       });
       splitBreaksRef.current = b.breaks;
       setSplitStats((s) => ({ page: Math.min(s.page, Math.max(1, b.total)), total: b.total }));
@@ -983,6 +1475,44 @@ export default function DocEditor() {
       updateSplitCurrentPage();
     }, 700);
   }, [computeSplitStats, updateSplitCurrentPage]);
+
+  /* ---------- خيار إظهار/إخفاء مربع العنوان والتاريخ (طلب المستخدم) ----------
+   * دوسة واحدة تخفي المربع كله (العنوان + التاريخ + الساعة) من ورقة المحرر
+   * ومن أول صفحة في الملف النازل (المعاينة و PDF) — ونفس الدوسة ترجّعه.
+   * العنوان نفسه بيفضل محفوظ دايمًا، وبتقدر تعدّله من قايمة المستندات أو لما المربع يرجع */
+  const toggleHeaderVisible = () => {
+    const next = !headerVisibleRef.current;
+    headerVisibleRef.current = next;
+    setHeaderVisible(next);
+    try {
+      localStorage.setItem(HEADER_PREF_KEY, next ? "1" : "0");
+    } catch {
+      /* التخزين مش متاح — الاختيار يشتغل للجلسة دي بس */
+    }
+    toast.success(
+      next
+        ? "مربع العنوان والتاريخ رجع ظاهر — في المحرر وفي الملف"
+        : "مربع العنوان والتاريخ اتخفى تاني — مخفي تلقائي، وترجعه من قايمة «الكل» في أي وقت"
+    );
+    // شكل الورقة اتغير (المربع دخل أو خرج) — أعد بناء فواصل الصفحات فورًا عشان العدّ يفضل مظبوط
+    window.setTimeout(() => {
+      refreshBreaks();
+      computeSplitStats();
+    }, 90);
+  };
+
+  /* قراءة الاختيار المحفوظ أول ما البرنامج يفتح — المربع مخفي تلقائيًا من الأول
+   * (طلب المستخدم)، وبيفتح بس لو المستخدم نفسه اختار إظهاره قبل كده */
+  useEffect(() => {
+    const vis = localStorage.getItem(HEADER_PREF_KEY) === "1";
+    if (vis === headerVisibleRef.current) return;
+    headerVisibleRef.current = vis;
+    setHeaderVisible(vis);
+    window.setTimeout(() => {
+      refreshBreaks();
+      computeSplitStats();
+    }, 60);
+  }, [refreshBreaks, computeSplitStats]);
 
   // رقم الصفحة في النص التاني بيتحدث مع التحديد والسكرول زي الرئيسي بالظبط
   useEffect(() => {
@@ -1042,7 +1572,21 @@ export default function DocEditor() {
   const markDirty = useCallback(() => {
     dirtyRef.current = true;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => save(), 1200);
+    /* ⚡ الحفظ بيقرا innerHTML وبيكتبها في القاعدة — مع المستندات الكبيرة
+     * (صور PDF مدمجة) ده تجميد حقيقي وقت الكتابة، وعلى الموبايل أكتر.
+     * بنأجّل الحفظ ولو الكيبورد مفتوحة بنأجل أكتر (بحد أقصى) عشان
+     * الكتابة تفضل ناعمة من غير أي تقطيع */
+    const saveDelay = mobileRef.current ? 3200 : 2500;
+    saveTimerRef.current = setTimeout(function tick() {
+      if (kbOpenRef.current && saveDeferRef.current < 6) {
+        saveDeferRef.current += 1;
+        saveTimerRef.current = setTimeout(tick, 1600);
+        return;
+      }
+      saveDeferRef.current = 0;
+      saveTimerRef.current = null;
+      save();
+    }, saveDelay);
     updateImageCounts();
     scheduleRefresh();
   }, [save, scheduleRefresh, updateImageCounts]);
@@ -1090,6 +1634,31 @@ export default function DocEditor() {
   useEffect(() => {
     titleRef.current = title;
   }, [title]);
+
+  // ---------- اتجاه الفقرات التلقائي (Bidi) ----------
+  // أي تغيير في المحتوى (لصق/كتابة/تراجع/إعادة) بيتظبط بعد سكون بسيط:
+  // كل فقرة فيها نص بتاخد dir="auto" — الفقرة الإنجليزية بتقرأ LTR
+  // فالأقواس والنقط والأرقام ما بتتقلبش، والفقرة العربية تفضل RTL.
+  // (المراقب مش بيتتبع السمات فتعديل dir نفسه مش بيلف على نفسه)
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const obs = new MutationObserver(() => {
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        t = null;
+        applyAutoDir(content);
+      }, 220);
+    });
+    obs.observe(content, { childList: true, subtree: true, characterData: true });
+    // أول تطبيق فوري للمحتوى الموجود (مستند فتح من الآيدبي)
+    applyAutoDir(content);
+    return () => {
+      obs.disconnect();
+      if (t) clearTimeout(t);
+    };
+  }, []);
 
   /* ---------- selection helpers ---------- */
   const restoreSelection = () => {
@@ -1343,7 +1912,7 @@ export default function DocEditor() {
     const s = scale;
     const rightSide = corner === "tr" || corner === "br";
     const minVw = IMG_MIN_W * s;
-    const maxVw = (paperW - 116) * s;
+    const maxVw = (paperW - 6) * s;
     let raf = 0;
     const move = (ev: PointerEvent) => {
       // السحب بالعرض بس والطول بيمشي معاه تلقائي — الصورة مش بتتشوه أبدًا،
@@ -1438,37 +2007,71 @@ export default function DocEditor() {
    * في خطوة رجوع وببتحدّث الإطار وخطوط صفحات الـ PDF لو المقاس اتغير. */
 
   /** عرض الكتابة جوه الورقة بالبيكسل (CSS) — أقصى عرض واصلة الصورة */
-  const imgMaxW = Math.max(IMG_MIN_W, paperW - 116);
+  const imgMaxW = Math.max(IMG_MIN_W, paperW - 6);
 
-  /** المحاذاة: يمين / وسط / شمال — بالهوامش التلقائية فبتشتغل في أي حاوية
-   * (صورة ملصوقة أو صفحة PDF) وبتطلع نفس الشكل في ملف الـ PDF النهائي */
+  /** المحاذاة: يمين / وسط / شمال — الصورة على الجنب بتلف (float) وتلزق في حافة
+   * الورقة (الحشو 3px هو المسافة كلها) والكلام بيتكتب قصادها عادي بمسافة 10px بس —
+   * زي ما المستخدم طالب بالظبط: «لازقه في الجنب أو في مسافة صغيرة أوي».
+   * صورة ملصوقة جوه غلاف .img-block بتفلوت بالغلاف نفسه (عشان ميسيبش سطر فاضي)،
+   * والصورة السايبة بتفلوت هي، وصفحات الملفات المرفوعة (PDF) تفضل بلوك كامل
+   * من غير لفّ عشان ما تكسرش تقسيم صفحات الـPDF — بس بتلزق في الحافة هي كمان.
+   * كل حاجة بتتحفظ في خطوة رجوع وبتطلع نفس الشكل في ملف الـ PDF النهائي */
   const alignSelectedImage = (mode: "right" | "center" | "left") => {
     const im = imgSelElRef.current;
+    const content = contentRef.current;
     if (!im) return;
     pushHistory();
     im.dataset.align = mode;
     im.style.display = "block";
     im.style.maxWidth = "100%";
+    /* صفحات الملفات المرفوعة — بلوك كامل، لفّ الكلام حواليها بيكسر تقسيم الصفحات */
+    const isFilePage = !!im.closest(".pdf-img-wrap, .pdf-block");
+    const wrap = isFilePage ? null : ((im.closest(".img-block") as HTMLElement | null) ?? null);
+    const flow: HTMLElement = wrap ?? im;
+    /* رجّع أي لفّ وهامش قديم على الغلاف والصورة الأول — عشان تبديل المحاذاة ميسيبش بقايا */
+    if (wrap) {
+      wrap.style.float = "";
+      wrap.style.marginLeft = "";
+      wrap.style.marginRight = "";
+    }
+    im.style.float = "";
     if (mode === "center") {
       im.style.marginLeft = "auto";
       im.style.marginRight = "auto";
-    } else if (mode === "right") {
-      im.style.marginRight = "0";
-      im.style.marginLeft = "auto";
+    } else if (isFilePage) {
+      /* صفحة ملف: من غير لفّ — بس بتلزق في حافة الورقة (حشو الصفحة 3px هو المسافة نفسها) */
+      if (mode === "right") {
+        im.style.marginRight = "0px";
+        im.style.marginLeft = "auto";
+      } else {
+        im.style.marginLeft = "0px";
+        im.style.marginRight = "auto";
+      }
     } else {
-      im.style.marginLeft = "0";
-      im.style.marginRight = "auto";
+      /* صورة عادية: تلف على الجنب وتلزق في الحافة، والكلام قصادها بمسافة 10px */
+      flow.style.float = mode;
+      if (mode === "right") {
+        flow.style.marginRight = "0px";
+        flow.style.marginLeft = "10px";
+      } else {
+        flow.style.marginLeft = "0px";
+        flow.style.marginRight = "10px";
+      }
+      im.style.marginLeft = "";
+      im.style.marginRight = "";
     }
     setImgAlign(mode);
     settleHistory();
     markDirty();
     updateImgSelRect();
+    /* اللفّ بيغيّر طول المحتوى (الصورة مبقتش واخدة سطر كامل) — الكسور بتتجدد */
+    if (content) void waitForImages(content).then(() => refreshBreaks());
     toast.success(
       mode === "center"
         ? "الصورة بقت في الوسط ✅"
         : mode === "right"
-          ? "الصورة بقت على اليمين ✅"
-          : "الصورة بقت على الشمال ✅"
+          ? "الصورة لزقت في الحافة اليمين والكلام بيتكتب قصادها ✅"
+          : "الصورة لزقت في الحافة الشمال والكلام بيتكتب قصادها ✅"
     );
   };
 
@@ -1680,6 +2283,16 @@ export default function DocEditor() {
             suppressHistRef.current = false;
           }, 0);
           settleHistory();
+          // معادلات كاتكس لو كانت المكتبة لسه بتتحمل — بتاخد شكلها فورًا بعد اللصق
+          void ensureKatex()
+            .then(() => {
+              if (contentRef.current && upgradePendingMath(contentRef.current) > 0) {
+                syncEmptyState();
+                settleHistory();
+                markDirty();
+              }
+            })
+            .catch(() => {});
         } else {
           document.execCommand("insertText", false, text);
         }
@@ -1751,17 +2364,34 @@ export default function DocEditor() {
     }
 
     // نجيب كل صورة ونحولها dataURL ملك للبرنامج — المكررة بنجيبها مرة بس،
-    // واللي المتصفح مانعناش نوصلها بتحسب ومتتوصلش
+    // واللي المتصفح مانعناش نوصلها بتحسب ومتتوصلش.
+    // ✅ بنجرب مرشحين الجودة الأعلى الأول (الأصلية بدون لاحقة المقاس /
+    // أكبر srcset) — كده الصورة بتلصق بأصلها الكامل مش النسخة المصغّرة
+    // اللي كانت ظاهرة على الشاشة، ولو الأصلية مانعة بنرجع للظاهرة عادي.
     const finals = new Map<string, string>();
+    let upgraded = 0;
     for (const s of imgSegs) {
       if (finals.has(s.src)) continue; // نفس الصورة بتجيب مرة بس
-      const d = await fetchToDataUrl(s.src);
-      const f = d ? await dataUrlToFile(d) : null;
-      if (!f) continue;
-      try {
-        finals.set(s.src, await compressImageFile(f));
-      } catch {
-        /* الصورة دي فشلت — بتحسب في الإشعار تحت */
+      const cands = [s.best, ...(s.alts ?? []), s.src].filter(
+        (c): c is string => !!c
+      );
+      let done: string | null = null;
+      let usedUpgraded = false;
+      for (const c of cands) {
+        const d = await fetchToDataUrl(c);
+        const f = d ? await dataUrlToFile(d) : null;
+        if (!f) continue;
+        try {
+          done = await compressImageFile(f);
+          usedUpgraded = c !== s.src;
+          break;
+        } catch {
+          /* المرشح ده فشل — بنجرب اللي بعده */
+        }
+      }
+      if (done) {
+        finals.set(s.src, done);
+        if (usedUpgraded) upgraded += 1;
       }
     }
 
@@ -1834,6 +2464,16 @@ export default function DocEditor() {
     settleHistory();
     markDirty();
     void waitForImages(content).then(() => refreshBreaks());
+    // معادلات اللصق المُؤجلة (لو كاتكس كان لسه بيتحمل) بتاخد شكلها الحقيقي هنا
+    void ensureKatex()
+      .then(() => {
+        if (contentRef.current && upgradePendingMath(contentRef.current) > 0) {
+          syncEmptyState();
+          settleHistory();
+          markDirty();
+        }
+      })
+      .catch(() => {});
 
     // إشعار واحد مظبوط بيقول اللي حصل بالظبط — من غير لغبطة ولا تكرار
     const placed = imgSegs.filter((s) => finals.has(s.src)).length;
@@ -1848,6 +2488,11 @@ export default function DocEditor() {
         ? `تم اللصق ✅ ${placed} ${placed === 1 ? "صورة" : "صور"} كل واحدة في مكانها وسط الكلام زي ما نسختها`
         : `تم اللصق ✅ ${placed} ${placed === 1 ? "صورة" : "صور"} بالترتيب زي ما نسختها بالظبط`
     );
+    if (upgraded > 0) {
+      toast.info(
+        `جبنا ${upgraded} ${upgraded === 1 ? "صورة بدقتها" : "صور بدقتهم"} الأصلية الكاملة — مش النسخة المصغّرة اللي كانت ظاهرة في الصفحة`
+      );
+    }
   };
 
   const onDrop = (e: React.DragEvent) => {
@@ -2063,17 +2708,25 @@ export default function DocEditor() {
     }
     const content = contentRef.current;
     if (!content) return;
-    restoreSelection();
-    pushHistory();
-    const n = convertEquationsInRoot(content, true);
-    settleHistory();
-    syncEmptyState();
-    markDirty();
-    if (n > 0) {
-      toast.success(`حولت ${n} ${n === 1 ? "معادلة" : "معادلات"} لشكلها الطبيعي`);
-    } else {
-      toast.info("مفيش معادلات — اكتب زي x^2 أو \\frac{a}{b} وبعدين دوس الزرار");
-    }
+    // بنستنى كاتكس يخلص تحميله الأول (أجزاء ثانية عادة) عشان التحويل
+    // يطلع بالشكل الحقيقي من أول مرة — من غير معادلات مؤجلة
+    void ensureKatex()
+      .then(() => {
+        const c = contentRef.current;
+        if (!c) return;
+        restoreSelection();
+        pushHistory();
+        const n = convertEquationsInRoot(c, true);
+        settleHistory();
+        syncEmptyState();
+        markDirty();
+        if (n > 0) {
+          toast.success(`حولت ${n} ${n === 1 ? "معادلة" : "معادلات"} لشكلها الطبيعي`);
+        } else {
+          toast.info("مفيش معادلات — اكتب زي x^2 أو \\frac{a}{b} وبعدين دوس الزرار");
+        }
+      })
+      .catch(() => {});
   };
 
   /* ---------- زرار «الخط المنسق» — بيخلي شكل الخط أحسن دوسة واحدة ---------- */
@@ -2129,6 +2782,102 @@ export default function DocEditor() {
       toast.info("ده أصلاً الخط الأصلي بتاع الكلام — مفيش حاجة اتغيرت");
     }
   };
+
+  /* ---------- زرار «تحسين الصور» — بيحسّن كل صور الملف تلقائيًا لجودة عالية جدًا (طلب المستخدم) ----------
+   * كل صورة بتعدي 3 مراحل على canvas من غير ما تنزل من البرنامج:
+   * 1) تكبير ×2 بجودة عالية (imageSmoothingQuality high)
+   * 2) تحسين الألوان: تشبّع + تباين + سطوع متوازن
+   * 3) حدة (Unsharp): طبقة حادة فوق الأصل — الصورة تبقى واضحة جدًا
+   * الصور الخارجية اللي سيرفرها مانع الدمج بتتفوت بأمان — والباقي كله بيتحسن */
+  const enhanceImagesAction = async (target: "main" | "split") => {
+    const content =
+      target === "main"
+        ? contentRef.current
+        : (splitApiRef.current?.getContentEl() ?? null);
+    if (!content) return;
+    const imgs = Array.from(content.querySelectorAll("img")).filter(
+      (img) => img.width > 8 && img.height > 8
+    );
+    if (imgs.length === 0) {
+      toast.info("مفيش صور في الملف ده — الصق أو ارفع صور الأول");
+      return;
+    }
+    restoreSelection();
+    pushHistory();
+    toast.info(`جاري تحسين ${imgs.length} صورة بجودة عالية جدًا... استنى لحظات`, {
+      duration: 4000,
+    });
+    let ok = 0;
+    for (const img of imgs) {
+      try {
+        const out = await enhanceSingleImage(img);
+        if (out) {
+          img.src = out;
+          ok += 1;
+        }
+      } catch {
+        /* صورة مش قادرين نمسها (سيرفر خارجي مانع) — بنفوتها ونكمل */
+      }
+      // نفس صغير بين الصور — الواجهة متتهنجش
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    settleHistory();
+    markDirty();
+    if (liveActive) broadcastLiveEdit();
+    if (ok > 0) {
+      toast.success(`تم تحسين ${ok} من ${imgs.length} صورة ✅ الجودة بقت عالية جدًا — صور أوضح وألوان أحلى وحدة`);
+    } else {
+      toast.error("مقدرتش أحسّن الصور — الصور الخارجية من مواقع تانية مانعة التعديل، الصق الصور جوه البرنامج وجرب تاني");
+    }
+  };
+
+  /* تحسين صورة واحدة بالكامل — بيرجع DataURL جديد أو null لو مش قادر */
+  const enhanceSingleImage = (img: HTMLImageElement): Promise<string | null> =>
+    new Promise((resolve) => {
+      const doEnhance = (source: HTMLImageElement, w: number, h: number) => {
+        try {
+          // حدود آمنة — صور ضخمة مايقعش منها البرنامج
+          const scale = Math.min(2, 2400 / Math.max(w, h, 1));
+          const W = Math.max(1, Math.round(w * scale));
+          const H = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = W;
+          canvas.height = H;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return resolve(null);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          // المرحلة 1+2: تكبير عالي الجودة + ألوان أحلى
+          ctx.filter = "saturate(1.14) contrast(1.08) brightness(1.03)";
+          ctx.drawImage(source, 0, 0, W, H);
+          // المرحلة 3: حدة خفيفة (طبقة overlay بمقارنة محلية أعلى)
+          ctx.globalCompositeOperation = "overlay";
+          ctx.globalAlpha = 0.22;
+          ctx.filter = "contrast(1.35)";
+          ctx.drawImage(source, 0, 0, W, H);
+          const isPng = /^(data:image\/png)|(\.png(\?|$))/i.test(img.getAttribute("src") || "");
+          resolve(canvas.toDataURL(isPng ? "image/png" : "image/jpeg", 0.94));
+        } catch {
+          resolve(null);
+        }
+      };
+      const src = img.getAttribute("src") || "";
+      if (!src) return resolve(null);
+      // صور داخلية (data: أو من نفس الموقع) — نحسّنها على طول
+      if (src.startsWith("data:") || src.startsWith("/")) {
+        const clone = new Image();
+        clone.onload = () => doEnhance(clone, img.naturalWidth || img.width, img.naturalHeight || img.height);
+        clone.onerror = () => resolve(null);
+        clone.src = src;
+        return;
+      }
+      // صور خارجية — نجرب نجيبها CORS لو ممكن، لو فشلت نتحول للعنصر نفسه
+      const external = new Image();
+      external.crossOrigin = "anonymous";
+      external.onload = () => doEnhance(external, external.naturalWidth, external.naturalHeight);
+      external.onerror = () => resolve(null);
+      external.src = src;
+    });
 
   /* ---------- upload PDF → page images + writing areas ---------- */
   const onPdfFile = async (file: File | undefined, password?: string) => {
@@ -2222,8 +2971,878 @@ export default function DocEditor() {
     void onPdfFile(file, password);
   };
 
+  /* ---------- رفع أي ملف مهما كان (طلب المستخدم: «عاوز اقدر ارفع اي ملف
+   * مهما كان يعني مش لازم pdf بس») ----------
+   * • PDF → نفس خط الرفع بتاع الصفحات زي الأول
+   * • صورة → تتلصق في الورقة على طول (نفس مسار صور المحرر)
+   * • Word (.docx) / PowerPoint (.pptx) / TXT / MD / HTML → محتواها
+   *   بيتحول لفقرات وصور حقيقية في الورقة بنفس محرك التحويل بتاع البرنامج
+   * • أي صيغة تانية → رسالة توضح السبب (مفيش هراء صامت) */
+  const onAnyFile = async (file: File | undefined) => {
+    if (!file) return;
+    const name = file.name.toLowerCase();
+    const isPdf =
+      file.type === "application/pdf" || name.endsWith(".pdf");
+    if (isPdf) {
+      await onPdfFile(file);
+      return;
+    }
+    if (file.type.startsWith("image/")) {
+      await handleImageFiles([file]);
+      return;
+    }
+    const kind = detectConvKind(file.name, file.type);
+    if (kind === "unknown") {
+      toast.error(
+        `مقدرش أقرا "${file.name}" — الصيغة دي مش مدعومة. جرّب PDF أو Word أو PowerPoint أو TXT أو HTML أو صورة`
+      );
+      return;
+    }
+    const isSplit = uploadTargetRef.current === "split";
+    const content = isSplit
+      ? splitApiRef.current?.getContentEl() ?? null
+      : contentRef.current;
+    if (!content) return;
+    toast.loading(`جاري قراءة "${file.name}" وحوّله لمحتوى ورقة...`, {
+      id: "anyfile-convert",
+      duration: 60000,
+    });
+    try {
+      const { importToConv, buildConvContentEl } = await import(
+        "@/lib/convert-core"
+      );
+      const doc = await importToConv(file);
+      const tmp = await buildConvContentEl(doc);
+      const html = tmp.innerHTML;
+      tmp.parentElement?.remove();
+      if (isSplit) {
+        splitApiRef.current?.insertHtml(html);
+      } else {
+        pushHistory();
+        suppressHistRef.current = true;
+        insertHtmlReliably(content, html);
+        setTimeout(() => {
+          suppressHistRef.current = false;
+        }, 0);
+        syncEmptyState();
+        settleHistory();
+        markDirty();
+      }
+      toast.success(
+        `محتوى "${file.name}" اتضاف${isSplit ? " في النص التاني" : ""} — فقرات وصور جاهزة للتعديل`,
+        { id: "anyfile-convert", duration: 5000 }
+      );
+      setTimeout(() => {
+        content.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 120);
+      void waitForImages(content).then(() => {
+        if (isSplit) scheduleSplitStats();
+        else scheduleRefresh();
+      });
+    } catch (err) {
+      const reason =
+        err instanceof Error && err.message ? err.message : String(err ?? "");
+      toast.error(
+        reason
+          ? `معرفش أقرا الملف — ${reason.slice(0, 140)}`
+          : `معرفش أقرا "${file.name}" — جرب ملف تاني`,
+        { id: "anyfile-convert", duration: 6000 }
+      );
+    }
+  };
+
   const imgWrapHtml = (im: PdfPageImage): string =>
     `<div class="pdf-img-wrap"><img src="${im.dataUrl}" alt="صفحة ${im.page} من ${im.count}" draggable="false" /></div>`;
+
+  /* ---------- الغرفة المشتركة المباشرة: البث والتزامن اللحظي (طلب المستخدم) ----------
+   * • جمع الحالة المحلية (عنوان + HTML المستند الرئيسي)
+   * • تطبيق الحالة الجاية من الطرف التاني (مع حماية الكارِت: لو أنا بكتب
+   *   دلوقتي أو الرسالة صدى لتعديلي أنا — من غير تطبيق)
+   * • إنشاء/انضمام/خروج + تغيير وضع التحكم (مشاهدة فقط / تعديل مشترك) */
+  const collectLiveState = () => ({
+    title: titleRef.current,
+    html: contentRef.current?.innerHTML ?? "",
+  });
+
+  const applyLiveState = (st: { title: string; html: string }) => {
+    const content = contentRef.current;
+    if (!content) return;
+    if ((st.html || "") === content.innerHTML && (st.title || "") === titleRef.current) return;
+    suppressHistRef.current = true;
+    content.innerHTML = st.html || "";
+    setTimeout(() => {
+      suppressHistRef.current = false;
+    }, 0);
+    if ((st.title || "") !== titleRef.current) {
+      titleRef.current = st.title || "";
+      setTitle(st.title || "");
+    }
+    void convertEquationsInRoot(content, false);
+    syncEmptyState();
+    markDirty();
+    void waitForImages(content).then(() => scheduleRefresh());
+  };
+
+  const handleLiveIncoming = (st: { title: string; html: string }) => {
+    /* لو أنا نفسه بكتب دلوقتي — أستنى التحديث اللي بعد ما آكد، عشان الكارِت ميجمش */
+    if (Date.now() - liveLastEditAtRef.current < 450) return;
+    /* صدى لتعديل أنا بعته — راجع ليا نفسه، مفيش معنى أعيده (بيخسر حروف جديدة) */
+    if (st.html && st.html === liveLastSentRef.current) return;
+    applyLiveState(st);
+  };
+
+  /* صوت التنبيه الهادي — رسالة خاصة أو طلب دخول (طلب المستخدم) */
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const playPing = () => {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtxRef.current) audioCtxRef.current = new Ctx();
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") void ctx.resume();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(880, ctx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(660, ctx.currentTime + 0.12);
+      g.gain.setValueAtTime(0.06, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+      o.connect(g).connect(ctx.destination);
+      o.start();
+      o.stop(ctx.currentTime + 0.2);
+    } catch {
+      /* الصوت مش حرج */
+    }
+  };
+
+  /* تنضيف كل حالات الغرفة — عند الخروج أو إنهاء البث من المشرف */
+  const resetLiveUi = () => {
+    setLiveRequests([]);
+    setLiveJoinReqs([]);
+    setLiveStreams([]);
+    setLiveLocalStream(null);
+    setLiveChat([]);
+    setLiveDmMsgs({});
+    setLiveDmUnread({});
+    setLiveDmWith(null);
+    setLiveScreenStream(null);
+    setLiveScreenActive(false);
+    setLiveScreenMin(false);
+    setLiveElapsed(0);
+    setLivePoll(null);
+    setLiveHandUp(false);
+    setLiveInfo({ status: "idle" });
+  };
+
+  const liveEvents = () => ({
+    onStatus: (s: {
+      status: "idle" | "connecting" | "waiting" | "ready" | "error";
+      role?: "host" | "guest";
+      code?: string;
+      mode?: LiveRoomMode;
+      peers?: number;
+      error?: string;
+    }) => setLiveInfo((prev) => ({ ...prev, ...s })),
+    onIncomingState: handleLiveIncoming,
+    onModeChange: (mode: LiveRoomMode) =>
+      setLiveInfo((prev) => ({ ...prev, mode })),
+    /* قائمة المتصلين + صلاحياتي أنا — من المشرف مع أي تغيير (طلب المستخدم) */
+    onRoster: (list: LiveMember[], myId: string) => {
+      const me = list.find((m) => m.id === myId);
+      setLiveInfo((prev) => ({
+        ...prev,
+        members: list,
+        myId,
+        peers: list.length || prev.peers,
+        perms:
+          prev.role === "host"
+            ? { write: true, mic: true, cam: true }
+            : {
+                write: !!me?.write,
+                mic: !!me?.mic,
+                cam: !!me?.cam,
+              },
+      }));
+      /* إيدي اتفتح معاها (المشرف فتح المايك) — زرار رفع الإيد يرجع عادي (طلب المستخدم) */
+      if (me) setLiveHandUp(!!me.hand);
+      /* طلبات قديمة لشخص خرج أو خد الإذن — تتشال لوحدها */
+      setLiveRequests((prev) =>
+        prev.filter((r) => {
+          const m = list.find((x) => x.id === r.id);
+          return !!m && !m[r.kind];
+        })
+      );
+    },
+    /* ضيف طالب صلاحية — توست بأزرار سماح/رفض للمشرف (طلب المستخدم) */
+    onRequest: (req: LiveRequest) => {
+      setLiveRequests((prev) =>
+        prev.some((r) => r.id === req.id && r.kind === req.kind) ? prev : [...prev, req]
+      );
+      toast.info(`${req.name} طالب ${LIVE_KIND_LABEL[req.kind]}`, {
+        duration: 9000,
+        action: {
+          label: "سماح",
+          onClick: () => liveGrantPerm(req.id, req.kind),
+        },
+        cancel: {
+          label: "رفض",
+          onClick: () => liveDenyPerm(req.id, req.kind),
+        },
+      });
+    },
+    /* غرفة الانتظار: ضيف عايز يدخل — إشعار فوري باسمه مع قبول/رفض (طلب المستخدم) */
+    onRequestJoin: (req: LiveJoinReq) => {
+      setLiveJoinReqs((prev) =>
+        prev.some((r) => r.id === req.id) ? prev : [...prev, req]
+      );
+      playPing();
+      toast.info(`${req.name} عايز يدخل الغرفة`, {
+        duration: 10000,
+        action: {
+          label: "قبول دخول ✅",
+          onClick: () => liveApproveJoin(req.id),
+        },
+        cancel: {
+          label: "رفض ❌",
+          onClick: () => liveRejectJoin(req.id),
+        },
+      });
+    },
+    /* طلب الدخول اتلغى — الضيف قفل قبل الموافقة */
+    onJoinCancelled: (id: string) =>
+      setLiveJoinReqs((prev) => prev.filter((r) => r.id !== id)),
+    /* شات الغرفة العام (طلب المستخدم) */
+    onChat: (msg: LiveChatMsg) => {
+      setLiveChat((prev) => (prev.some((c) => c.id === msg.id) ? prev : [...prev, msg]));
+    },
+    onChatHistory: (list: LiveChatMsg[]) => setLiveChat(list),
+    /* تحكم المشرف الإضافي — للضيف (طلب المستخدم) */
+    onCfg: (cfg: LiveCfg) => setLiveInfo((prev) => ({ ...prev, cfg })),
+    /* رسالة خاصة جاية — نقطة حمراء + صوت هادي + إشعار خفيف (طلب المستخدم) */
+    onDm: (m: { id: string; from: string; name: string; text: string; ts: number }) => {
+      const isOpen = liveDmWithRef.current?.id === m.from;
+      setLiveDmMsgs((prev) => ({
+        ...prev,
+        [m.from]: [
+          ...(prev[m.from] ?? []),
+          {
+            id: m.id,
+            from: m.from,
+            mine: false,
+            text: m.text,
+            ts: m.ts,
+            status: isOpen ? "read" : "delivered",
+          },
+        ],
+      }));
+      if (isOpen) {
+        // الصندوق مفتوح — إشارة القراءة فورية (✓✓ أزرق عند الراسل)
+        liveEngineRef.current?.markDmRead(m.from, [m.id]);
+      } else {
+        setLiveDmUnread((prev) => ({ ...prev, [m.from]: (prev[m.from] ?? 0) + 1 }));
+        playPing();
+        toast.info(`رسالة خاصة جديدة من ${m.name} 💬`, { duration: 6000 });
+      }
+    },
+    /* رسالتك وصلت لجهاز الطرف التاني — ✓✓ رمادي (طلب المستخدم) */
+    onDmAck: (id: string) => {
+      setLiveDmMsgs((prev) => {
+        let changed = false;
+        const next: Record<string, LiveDmMsg[]> = {};
+        for (const [k, arr] of Object.entries(prev)) {
+          if (!arr.some((m) => m.id === id && m.status === "sent")) {
+            next[k] = arr;
+            continue;
+          }
+          changed = true;
+          next[k] = arr.map((m) =>
+            m.id === id && m.status === "sent" ? { ...m, status: "delivered" } : m
+          );
+        }
+        return changed ? next : prev;
+      });
+    },
+    /* الطرف التاني فتح الصندوق وشافها — ✓✓ أزرق فورًا (طلب المستخدم) */
+    onDmRead: (ids: string[]) => {
+      const set = new Set(ids);
+      setLiveDmMsgs((prev) => {
+        let changed = false;
+        const next: Record<string, LiveDmMsg[]> = {};
+        for (const [k, arr] of Object.entries(prev)) {
+          if (!arr.some((m) => set.has(m.id) && m.status !== "read")) {
+            next[k] = arr;
+            continue;
+          }
+          changed = true;
+          next[k] = arr.map((m) => (set.has(m.id) ? { ...m, status: "read" } : m));
+        }
+        return changed ? next : prev;
+      });
+    },
+    /* ستريم جاي — كاميرا/مايك في الشبكة العائمة، وشاشة المشرف في الإطار الكبير */
+    onStream: (uid: string, stream: MediaStream, kind: "cam" | "screen") => {
+      if (kind === "screen") {
+        setLiveScreenStream(stream);
+        setLiveScreenMin(false);
+        return;
+      }
+      setLiveStreams((prev) => [...prev.filter((p) => p.id !== uid), { id: uid, stream }]);
+    },
+    onStreamEnded: (uid: string) => {
+      if (uid.includes("::screen")) {
+        setLiveScreenStream(null);
+        return;
+      }
+      setLiveStreams((prev) => prev.filter((p) => p.id !== uid));
+    },
+    onLocalStream: (s: MediaStream | null) => setLiveLocalStream(s),
+    onMyMedia: (audio: boolean, video: boolean) =>
+      setLiveInfo((prev) => ({ ...prev, myMedia: { audio, video } })),
+    /* مشاركة الشاشة — حالة المشرف + ملاحظات الإيقاف التلقائي (طلب المستخدم) */
+    onScreenChanged: (active: boolean, note?: string) => {
+      setLiveScreenActive(active);
+      if (note) toast.info(note, { duration: 5000 });
+    },
+    /* مزامنة التمرير — ورقة الضيف بتتحرك لمكان المشرف لحظيًا (طلب المستخدم) */
+    onScrollSync: (ratio: number) => {
+      const area = scrollAreaRef.current;
+      if (!area) return;
+      const max = area.scrollHeight - area.clientHeight;
+      area.scrollTop = max * Math.max(0, Math.min(1, ratio));
+    },
+    /* تصويت سريع — بطاقة لايف (طلب المستخدم) */
+    onPoll: (poll: LivePoll) => {
+      setLivePoll({ ...poll });
+      toast.info(`📊 تصويت سريع: ${poll.question}`, { duration: 5000 });
+      playPing();
+    },
+    onPollState: (id: string, counts: number[], voters: number) => {
+      setLivePoll((prev) =>
+        prev && prev.id === id ? { ...prev, counts, voters } : prev
+      );
+    },
+    onPollEnd: (id: string, counts: number[]) => {
+      setLivePoll((prev) =>
+        prev && prev.id === id ? { ...prev, counts, closed: true } : prev
+      );
+    },
+    onRenameRejected: (reason: string) => {
+      toast.error(reason, { duration: 5000 });
+    },
+    /* المشرف أنهى البث — إشعار بالمدة الإجمالية (طلب المستخدم) */
+    onEnded: (ms: number) => {
+      resetLiveUi();
+      toast.info(`تم إنهاء البث المباشر — المدة الإجمالية: ${fmtLiveDur(ms)}`, {
+        duration: 8000,
+      });
+    },
+    onClosed: (reason: string) =>
+      toast.info(reason, { duration: 5000 }),
+  });
+
+  const liveOnCreate = () => {
+    const old = liveEngineRef.current;
+    liveEngineRef.current = null;
+    if (old) old.leave();
+    const engine = new LiveRoomEngine(liveEvents());
+    liveEngineRef.current = engine;
+    setLiveInfo({ status: "connecting", role: "host" });
+    void engine.createRoom(collectLiveState());
+  };
+
+  const liveOnJoin = (rawCode: string, name?: string) => {
+    /* حماية الأسماء المحجوزة — ممنوع تدخل باسم المشرف/Admin/Host (طلب المستخدم) */
+    if (name && isReservedName(name)) {
+      toast.error("الاسم ده محجوز للمشرف بس — اختار اسم تاني");
+      return;
+    }
+    const old = liveEngineRef.current;
+    liveEngineRef.current = null;
+    if (old) old.leave();
+    const engine = new LiveRoomEngine(liveEvents());
+    liveEngineRef.current = engine;
+    const code = normalizeRoomCode(rawCode);
+    setLiveInfo({ status: "connecting", role: "guest", code, mode: "view" });
+    void engine.joinRoom(code, name);
+  };
+
+  const liveOnLeave = () => {
+    const engine = liveEngineRef.current;
+    const wasHost = engine?.info.role === "host";
+    const duration = engine?.elapsedNow() ?? 0;
+    liveLastSentRef.current = "";
+    resetLiveUi();
+    if (engine) {
+      engine.leave(
+        wasHost ? "قفلت الغرفة — البث انتهى" : "خرجت من الغرفة"
+      );
+      /* إشعار إنهاء البث بالمدة الإجمالية (طلب المستخدم) */
+      if (wasHost) {
+        toast.info(`تم إنهاء البث المباشر — المدة الإجمالية: ${fmtLiveDur(duration)}`, {
+          duration: 8000,
+        });
+      }
+    }
+    setLiveOpen(false);
+  };
+
+  /* ============ صلاحيات المشرف الفردي والجماعي (طلب المستخدم) ============ */
+  const liveGrantPerm = (id: string, kind: LivePermKind) => {
+    const engine = liveEngineRef.current;
+    if (!engine) return;
+    engine.setPerms(id, { [kind]: true } as Partial<LivePerms>);
+    setLiveRequests((prev) => prev.filter((r) => !(r.id === id && r.kind === kind)));
+    const m = liveInfo.members?.find((x) => x.id === id);
+    toast.success(`سماحت لـ${m?.name ?? "العضو"} بـ${LIVE_KIND_LABEL[kind]}`);
+  };
+
+  const liveDenyPerm = (id: string, kind: LivePermKind) => {
+    setLiveRequests((prev) => prev.filter((r) => !(r.id === id && r.kind === kind)));
+  };
+
+  const liveSetPerm = (id: string, kind: LivePermKind, allow: boolean) => {
+    const engine = liveEngineRef.current;
+    if (!engine) return;
+    engine.setPerms(id, { [kind]: allow } as Partial<LivePerms>);
+    const m = liveInfo.members?.find((x) => x.id === id);
+    if (allow) setLiveRequests((prev) => prev.filter((r) => !(r.id === id && r.kind === kind)));
+    toast.success(
+      allow
+        ? `سماحت لـ${m?.name ?? "العضو"} بـ${LIVE_KIND_LABEL[kind]}`
+        : `منعت ${LIVE_KIND_LABEL[kind]} عن ${m?.name ?? "العضو"}`
+    );
+  };
+
+  const liveSetAll = (kind: LivePermKind, allow: boolean) => {
+    const engine = liveEngineRef.current;
+    if (!engine) return;
+    engine.setAllPerms(kind, allow);
+    if (allow) setLiveRequests([]);
+    toast.success(
+      allow
+        ? `سمحت بـ${LIVE_KIND_LABEL[kind]} للكل مرة واحدة`
+        : `منعت ${LIVE_KIND_LABEL[kind]} عن الكل مرة واحدة`
+    );
+  };
+
+  const liveRequestPerm = (kind: LivePermKind) => {
+    const engine = liveEngineRef.current;
+    if (!engine) return;
+    engine.requestPerm(kind);
+  };
+
+  /* ============ غرفة الانتظار: قبول / رفض / طرد (طلب المستخدم) ============ */
+  const liveApproveJoin = (id: string) => {
+    const name = liveJoinReqs.find((r) => r.id === id)?.name ?? "العضو";
+    setLiveJoinReqs((prev) => prev.filter((r) => r.id !== id));
+    liveEngineRef.current?.approveJoin(id);
+    toast.success(`اتقبل دخول ${name} — دخل الغرفة ومشاف المذكرة لايف`);
+  };
+
+  const liveRejectJoin = (id: string) => {
+    const name = liveJoinReqs.find((r) => r.id === id)?.name ?? "العضو";
+    setLiveJoinReqs((prev) => prev.filter((r) => r.id !== id));
+    liveEngineRef.current?.rejectJoin(id);
+    toast.info(`اترفض دخول ${name} — هيقفل لوحده`);
+  };
+
+  const liveKick = (id: string) => {
+    const engine = liveEngineRef.current;
+    if (!engine) return;
+    const m = liveInfo.members?.find((x) => x.id === id);
+    engine.kick(id);
+    toast.success(`${m?.name ?? "العضو"} اتمطرد من البث — وممنوع يرجع بنفس الاسم`);
+  };
+
+  /* ============ تحكم المشرف الإضافي (طلب المستخدم) ============ */
+  const liveSetCfg = (patch: Partial<LiveCfg>) => {
+    liveEngineRef.current?.setCfg(patch);
+    const labels: Record<keyof LiveCfg, string> = {
+      chatLocked: "قفل الشات",
+      copyBlocked: "منع نسخ النص",
+      downloadBlocked: "منع تحميل الملف",
+      scrollSync: "مزامنة التمرير",
+      nameLocked: "منع تغيير الاسم",
+    };
+    const k = Object.keys(patch)[0] as keyof LiveCfg;
+    toast.success(
+      patch[k]
+        ? k === "scrollSync"
+          ? "مزامنة التمرير اتشغلت — الكل بيتابع ورقتك دلوقتي"
+          : `${labels[k]} اتقفل على الضيوف`
+        : `${labels[k]} اتفتح للضيوف`
+    );
+  };
+
+  /* ============ التصويت السريع Quick Poll (طلب المستخدم) ============ */
+  const liveStartPoll = (question: string, options: string[]) => {
+    const eng = liveEngineRef.current;
+    if (!eng) return;
+    const out = eng.startPoll(question, options);
+    if (out) {
+      setLivePoll(out);
+      toast.success("التصويت بدأ — الطلبة شايفين السؤال دلوقتي");
+    } else {
+      toast.error("اكتب السؤال واختيارين على الأقل");
+    }
+  };
+
+  const liveClosePoll = () => {
+    liveEngineRef.current?.closePoll();
+  };
+
+  const liveVotePoll = (id: string, idx: number) => {
+    const eng = liveEngineRef.current;
+    if (!eng) return;
+    eng.votePoll(id, idx);
+    setLivePoll((prev) => (prev && prev.id === id ? { ...prev, myVote: idx } : prev));
+  };
+
+  /* ============ زرار ارفع إيد ✋ (طلب المستخدم) ============ */
+  const liveRaiseHand = (up: boolean) => {
+    const eng = liveEngineRef.current;
+    if (!eng) return;
+    eng.setHand(up);
+    setLiveHandUp(up);
+    toast.success(
+      up
+        ? "إيدك مرفوعة ✋ — المشرف شايف علامة الإيد جنب اسمك وهيفتحلك المايك"
+        : "نزّلت إيدك"
+    );
+  };
+
+  /* تغيير الاسم أثناء البث — بيمشي للمشرف وممكن يترفض لو مقفول أو محجوز */
+  const liveRenameSelf = (name: string) => {
+    const eng = liveEngineRef.current;
+    if (!eng) return;
+    if (isReservedName(name)) {
+      toast.error("الاسم ده محجوز للمشرف — اختار اسم تاني");
+      return;
+    }
+    if (eng.renameSelf(name)) {
+      toast.success(`اسمك بقى «${name}» — اتحدث عند كل الغرفة`);
+    }
+  };
+
+  const liveMuteAll = () => {
+    liveEngineRef.current?.muteAll();
+    toast.success("تم كتم صوت الجميع — كل المايكات اتقفلت عند الضيوف");
+  };
+
+  const liveSendChat = (text: string) => {
+    liveEngineRef.current?.sendChat(text);
+  };
+
+  /* ============ المحادثة الخاصة DM (طلب المستخدم) ============ */
+  const liveOpenDm = (member: LiveMember) => {
+    setLiveDmWith({ id: member.id, name: member.name });
+    setLiveDmUnread((prev) => ({ ...prev, [member.id]: 0 }));
+    // فتح الصندوق = قراءة — نبعت إشارة القراءة للراسل فورًا (✓✓ أزرق عنده)
+    const ids = (liveDmMsgs[member.id] ?? [])
+      .filter((m) => !m.mine && m.status === "delivered")
+      .map((m) => m.id);
+    if (ids.length) {
+      liveEngineRef.current?.markDmRead(member.id, ids);
+      setLiveDmMsgs((prev) => ({
+        ...prev,
+        [member.id]: (prev[member.id] ?? []).map((m) =>
+          !m.mine && m.status === "delivered" ? { ...m, status: "read" as const } : m
+        ),
+      }));
+    }
+  };
+
+  const liveOpenDmHost = () => {
+    const hostId = liveInfo.members?.find((m) => m.host)?.id;
+    if (!hostId) return;
+    liveOpenDm({
+      id: hostId,
+      name: "المشرف",
+      host: true,
+      write: true,
+      mic: true,
+      cam: true,
+      audio: false,
+      video: false,
+    });
+  };
+
+  const liveSendDm = (text: string) => {
+    const peer = liveDmWithRef.current;
+    if (!peer) return;
+    const msg = liveEngineRef.current?.sendDm(peer.id, text);
+    if (msg) {
+      setLiveDmMsgs((prev) => ({ ...prev, [peer.id]: [...(prev[peer.id] ?? []), msg] }));
+    }
+  };
+
+  const liveCloseDm = () => setLiveDmWith(null);
+
+  useEffect(() => {
+    liveDmWithRef.current = liveDmWith;
+  }, [liveDmWith]);
+
+  /* ============ مشاركة الشاشة للمشرف (طلب المستخدم) ============ */
+  const liveToggleScreen = async () => {
+    const engine = liveEngineRef.current;
+    if (!engine || liveInfo.role !== "host") return;
+    if (liveScreenActive) {
+      engine.stopScreenShare(false);
+      toast.success("مشاركة الشاشة اتوقفت");
+    } else {
+      const ok = await engine.startScreenShare();
+      if (ok) {
+        toast.success("مشاركة الشاشة بدأت — الطلبة شايفين شاشتك لايف فوق المحرر");
+      }
+    }
+  };
+
+  const liveScreenFullscreen = () => {
+    const v = screenVideoRef.current;
+    if (v && typeof v.requestFullscreen === "function") {
+      void v.requestFullscreen().catch(() => {});
+    }
+  };
+
+  /* دعم مشاركة الشاشة — بيتكشف مرة واحدة، والموبايلات مبتظهرلهوش الزرار */
+  useEffect(() => {
+    setScreenSupported(LiveRoomEngine.screenSupported);
+  }, []);
+
+  /* ربط ستريم الشاشة بعنصر الفيديو */
+  useEffect(() => {
+    const v = screenVideoRef.current;
+    if (!v) return;
+    if (liveScreenStream) {
+      if (v.srcObject !== liveScreenStream) v.srcObject = liveScreenStream;
+      void v.play().catch(() => {});
+    } else {
+      v.srcObject = null;
+    }
+  }, [liveScreenStream]);
+
+  /* ============ زرار المايك والكاميرا في الشريط العلوي (طلب المستخدم) ============
+   * الضيف لو المشرف مقدمهوش الإذن — الضغطة بتبعت طلب للمشرف أوتوماتيك */
+  const liveToggleMedia = async (kind: "mic" | "cam") => {
+    /* حماية من الضغط المتكرر — getUserMedia ممكن ياخد ثانية، ومفيش تعليق ولا ازدواج (طلب المستخدم) */
+    if (liveMediaBusyRef.current) return;
+    const engine = liveEngineRef.current;
+    if (!engine || liveInfo.status !== "ready") return;
+    liveMediaBusyRef.current = true;
+    try {
+    const media = liveInfo.myMedia ?? { audio: false, video: false };
+    const perms = liveInfo.perms ?? { write: true, mic: true, cam: true };
+    const wantOn = kind === "mic" ? !media.audio : !media.video;
+    if (liveInfo.role === "guest" && wantOn && !perms[kind]) {
+      engine.requestPerm(kind);
+      toast.info(
+        kind === "mic"
+          ? "بعت طلب المايك للمشرف — أول ما يوافق هينور الزرار"
+          : "بعت طلب الكاميرا للمشرف — أول ما يوافق هينور الزرار"
+      );
+      return;
+    }
+    const ok = await engine.toggleMedia(kind, wantOn);
+    if (ok) {
+      toast.success(
+        wantOn
+          ? `${kind === "mic" ? "المايك" : "الكاميرا"} فتحت — كل الغرفة بتشوفك وتسمعك`
+          : `${kind === "mic" ? "المايك" : "الكاميرا"} اتقفلت`
+      );
+    } else if (wantOn) {
+      toast.error(
+        `مقدرتش أفتح ${kind === "mic" ? "المايك" : "الكاميرا"} — اسمح للمتصفح بالوصول من إعدادات الموقع`
+      );
+    }
+    } finally {
+      liveMediaBusyRef.current = false;
+    }
+  };
+
+  /* ============ عداد مدة البث — يتزامن مع المشرف (طلب المستخدم) ============
+   * بيبدأ مع أول دقيقة للغرفة، والضيف بياخد الوقت الصحيح من إشارة المشرف —
+   * اللي يدخل بعد ربع ساعة يشوف 15:00 زي المشرف بالظبط، مش من الصفر */
+  useEffect(() => {
+    if (liveInfo.status !== "ready" && liveInfo.status !== "waiting") {
+      setLiveElapsed(0);
+      return;
+    }
+    const eng0 = liveEngineRef.current;
+    if (eng0) setLiveElapsed(eng0.elapsedNow());
+    const iv = window.setInterval(() => {
+      const eng = liveEngineRef.current;
+      if (eng) setLiveElapsed(eng.elapsedNow());
+    }, 1000);
+    return () => window.clearInterval(iv);
+  }, [liveInfo.status]);
+
+  /* ============ منع نسخ النص للضيوف — لما المشرف يفعّله (طلب المستخدم) ============ */
+  useEffect(() => {
+    const active =
+      liveInfo.status === "ready" &&
+      liveInfo.role === "guest" &&
+      !!liveInfo.cfg?.copyBlocked;
+    document.body.classList.toggle("live-nocopy", active);
+    if (!active) return;
+    let lastTip = 0;
+    const block = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const now = Date.now();
+      if (now - lastTip > 2500) {
+        lastTip = now;
+        toast.info("نسخ النص متقفل من المشرف", { duration: 2200 });
+      }
+    };
+    document.addEventListener("copy", block, true);
+    document.addEventListener("cut", block, true);
+    document.addEventListener("contextmenu", block, true);
+    return () => {
+      document.removeEventListener("copy", block, true);
+      document.removeEventListener("cut", block, true);
+      document.removeEventListener("contextmenu", block, true);
+      document.body.classList.remove("live-nocopy");
+    };
+  }, [liveInfo.status, liveInfo.role, liveInfo.cfg?.copyBlocked]);
+
+  /* ============ مؤشر الحضور — Page Visibility API (طلب المستخدم) ============
+   * فاتح الصفحة = نقطة خضرا — قلب لتاب تاني = صفرا — غادر/قطع = رمادي (من النبض) */
+  useEffect(() => {
+    if (liveInfo.status !== "ready") return;
+    const onVis = () => {
+      const eng = liveEngineRef.current;
+      if (!eng) return;
+      eng.setPresence(document.visibilityState === "visible" ? "active" : "away");
+    };
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [liveInfo.status]);
+
+  /* ============ مزامنة التمرير Follow Me (طلب المستخدم) ============
+   * المشرف شغّلها؟ سكروله بيتبعت للكل كل 120ms — والضيف التمرير اليدوي بيتقفل عنده */
+  useEffect(() => {
+    const area = scrollAreaRef.current;
+    if (!area || liveInfo.status !== "ready") return;
+    const isHost = liveInfo.role === "host";
+    const isGuest = liveInfo.role === "guest";
+    const syncOn = !!liveInfo.cfg?.scrollSync;
+    if (!syncOn) return;
+    if (isHost) {
+      const onScroll = () => {
+        const eng = liveEngineRef.current;
+        if (!eng) return;
+        const max = area.scrollHeight - area.clientHeight;
+        const ratio = max > 0 ? area.scrollTop / max : 0;
+        window.clearTimeout(liveScrollTimerRef.current);
+        liveScrollTimerRef.current = window.setTimeout(() => {
+          eng.sendScroll(ratio);
+        }, 120);
+      };
+      onScroll();
+      area.addEventListener("scroll", onScroll, { passive: true });
+      return () => {
+        area.removeEventListener("scroll", onScroll);
+        window.clearTimeout(liveScrollTimerRef.current);
+      };
+    }
+    if (isGuest) {
+      // قفل التمرير اليدوي طالما المزامنة شغالة — الورقة بيتحرك بيها المشرف بس
+      const block = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      area.addEventListener("wheel", block, { passive: false });
+      area.addEventListener("touchmove", block, { passive: false });
+      area.addEventListener("scroll", block, { passive: false });
+      return () => {
+        area.removeEventListener("wheel", block);
+        area.removeEventListener("touchmove", block);
+        area.removeEventListener("scroll", block);
+      };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveInfo.status, liveInfo.role, liveInfo.cfg?.scrollSync]);
+
+  /* البث اللحظي: أي تعديل محلي بيتجمع debounce 150ms وبيتبعت لكل الغرفة
+   * (مطلوب المستخدم: 150ms بالظبط عشان الموبايل ميتهنجش من كل لمسة كيبورد) */
+  const broadcastLiveEdit = () => {
+    const engine = liveEngineRef.current;
+    if (!engine || liveInfo.status !== "ready") return;
+    const st = collectLiveState();
+    liveLastSentRef.current = st.html;
+    engine.broadcastLocal(st);
+  };
+
+  /* مستمع الكتابة: بيشتغل بس لما الغرفة شغالة */
+  const liveActive = liveInfo.status === "ready";
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || !liveActive) return;
+    const onInput = () => {
+      liveLastEditAtRef.current = Date.now();
+      window.clearTimeout(liveSendTimerRef.current);
+      liveSendTimerRef.current = window.setTimeout(() => {
+        broadcastLiveEdit();
+      }, 150);
+    };
+    content.addEventListener("input", onInput);
+    return () => {
+      content.removeEventListener("input", onInput);
+      window.clearTimeout(liveSendTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveActive, liveInfo.role, liveInfo.mode]);
+
+  /* الزائر اللي المشرف مفتحلهوش الكتابة — الورقة تتقفل عنده (طلب المستخدم)
+   * الصلاحيات فردي دلوقتي: بتعتمد على إذن المشرف لكل شخص لوحده */
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const lock =
+      liveInfo.status === "ready" &&
+      liveInfo.role === "guest" &&
+      !liveInfo.perms?.write;
+    if (lock) {
+      content.contentEditable = "false";
+      document.body.classList.add("live-viewing");
+    } else {
+      if (content.contentEditable === "false") content.contentEditable = "true";
+      document.body.classList.remove("live-viewing");
+    }
+    return () => {
+      document.body.classList.remove("live-viewing");
+    };
+  }, [liveInfo.status, liveInfo.role, liveInfo.perms]);
+
+  /* رابط مباشر للغرفة (؟room=DTU-XXXX) — يفتح الانضمام تلقائي (طلب المستخدم) */
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const room = sp.get("room");
+      if (room && isValidRoomCode(room)) {
+        const code = normalizeRoomCode(room);
+        liveAutoJoinCodeRef.current = code;
+        setLiveOpen(true);
+        /* نظف الرابط — الريفريش ميجربش الاندماج تاني */
+        sp.delete("room");
+        const qs = sp.toString();
+        window.history.replaceState(
+          {},
+          "",
+          window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash
+        );
+        /* اندماج تلقائي بعد أول رسم */
+        const t = setTimeout(() => {
+          liveOnJoin(code);
+        }, 400);
+        return () => clearTimeout(t);
+      }
+    } catch {
+      /* تجاهل — الرابط مش هيمنع البرنامج من الشغل */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const insertPdfPages = async () => {
     const imgs = pdfPagesRef.current;
@@ -2282,6 +3901,69 @@ export default function DocEditor() {
     toast.success(
       `حطيت ${imgs.length} ${imgs.length === 1 ? "صفحة" : "صفحات"} من الملف${isSplit ? " في النص التاني" : ""} — كل صفحة لوحدها بالترتيب، ودوس على أي مكان في الصورة واكتب عليها`
     );
+  };
+
+  /* ---------- شريط حجم الخط: حدد الكلام وجرّ الشريط يكبر أو يصغر ----------
+   * لو فيه كلام متحدد — الحجم يتطبق على التحده بس، ولو مفيش تحديد —
+   * يبقى يكبر ويصغر كل الكلام المكتوب في منطقة الكتابة (طلب المستخدم)،
+   * والسحب بيطبّق الحجم على نفس الكلام كل خطوة، والتحديد بيفضل واقف
+   * على الكلام نفسه عشان السحب يكمل على طول، والسحب الواحد كله خطوة رجوع واحدة */
+  const fontSizeToastRef = useRef(0);
+  const toastNoSelectionForSize = () => {
+    const now = Date.now();
+    if (now - fontSizeToastRef.current < 1600) return;
+    fontSizeToastRef.current = now;
+    toast.info("الورقة لسه فاضية — اكتب كلام الأول وبعدين كبّر وصغّر براحتك");
+  };
+  const toastAllForSize = () => {
+    const now = Date.now();
+    if (now - fontSizeToastRef.current < 2000) return;
+    fontSizeToastRef.current = now;
+    toast.info("مفيش كلام متحدد — طبّقت الحجم على كل الكلام المكتوب في الورقة");
+  };
+  const applyFontSizeMain = (px: number, first: boolean): boolean => {
+    const content = contentRef.current;
+    if (!content) return false;
+    /* نطاق التحديد: من النافذة لو لسه موجود، وإلا آخر نطاق محفوظ —
+     * من غير ما نسرق الفوكس من الشريط عشان السحب ميبطلش في نص السحب */
+    let range: Range | null = null;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed && content.contains(sel.anchorNode)) {
+      range = sel.getRangeAt(0);
+    } else {
+      const r = lastRangeRef.current;
+      if (r && !r.collapsed && content.contains(r.startContainer)) range = r;
+    }
+    /* مفيش تحديد؟ يبقى الشريط يكبر ويصغر كل الكلام المكتوب في الورقة (طلب المستخدم) */
+    if (!range) {
+      const hasText = (content.textContent ?? "").trim().length > 0;
+      if (!hasText) return false;
+      if (first) pushHistory();
+      const touched = applyFontSizeToAllContent(content, px);
+      markDirty();
+      scheduleRefresh();
+      toastAllForSize();
+      return touched.length > 0;
+    }
+    if (first) pushHistory();
+    const touched = applyFontSizeInContent(content, range, px);
+    /* التحديد يفضل واقف على نفس الكلام بعد التكبير عشان السحب يكمل */
+    if (touched.length) {
+      try {
+        const nr = document.createRange();
+        nr.setStartBefore(touched[0]!);
+        nr.setEndAfter(touched[touched.length - 1]!);
+        lastRangeRef.current = nr;
+        const s2 = window.getSelection();
+        s2?.removeAllRanges();
+        s2?.addRange(nr);
+      } catch {
+        /* ignore */
+      }
+    }
+    markDirty();
+    scheduleRefresh();
+    return true;
   };
 
   /* ---------- تنزيل صفحات الـ PDF من حوار الرفع: صور لوحدها أو ملف PDF واحد ----------
@@ -2399,6 +4081,7 @@ export default function DocEditor() {
         title: docTitle,
         now: new Date(),
         paperW: buildW,
+        showHeader: headerVisibleRef.current,
       });
       // فواصل الرئيسي بس هي اللي بتترسم على ورقة الرئيسي — بناء النص التاني مش بيلمسها
       if (!isSplit) applyBuild(b);
@@ -2444,6 +4127,7 @@ export default function DocEditor() {
         title: docTitle,
         now: new Date(),
         paperW: buildW,
+        showHeader: headerVisibleRef.current,
       });
       // فواصل الرئيسي بس هي اللي بتترسم على ورقة الرئيسي — بناء النص التاني مش بيلمسها
       if (!isSplit) applyBuild(b);
@@ -2525,6 +4209,155 @@ export default function DocEditor() {
     }
   };
 
+  /* ---------- تنزيل ملف Word (.docx) — نص وصور قابلين للتعديل في الوورد ---------- */
+  const handleDownloadWord = async () => {
+    if (downloadingWord) return;
+    const isSplit = activePaneRef.current === "split";
+    const splitEl = isSplit ? splitApiRef.current?.getContentEl() ?? null : null;
+    if (isSplit && !splitEl) {
+      toast.info("اختار مستند للنص التاني الأول من القايمة اللي فوق");
+      return;
+    }
+    const contentEl = splitEl ?? contentRef.current;
+    const hasImages = !!contentEl?.querySelector("img");
+    if (!contentEl || (contentEl.innerText.trim() === "" && !hasImages)) {
+      toast.info("المستند فاضي — اكتب حاجة الأول وبعدين نزّل");
+      return;
+    }
+    const docTitle = isSplit ? splitApiRef.current?.getTitle() ?? "" : titleRef.current;
+    setDownloadingWord(true);
+    try {
+      await document.fonts.ready;
+      const { exportDocx } = await import("@/lib/docx-export");
+      const { blob, fileName } = await exportDocx(contentEl, {
+        title: docTitle,
+        showHeader: headerVisibleRef.current,
+        now: new Date(),
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast.success(
+        `نزل ملف الـ Word على جهازك ✅ (${fileName}) — افتحه في الوورد وعدّل النص والصور زي ما تحب`,
+        { duration: 5000 }
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error("معرفتش أعمل ملف الـ Word دلوقتي — جرب تاني");
+    } finally {
+      setDownloadingWord(false);
+    }
+  };
+
+  /* ---------- تنزيل ملف PowerPoint (.pptx) — شرائح نص وصور ---------- */
+  const handleDownloadPptx = async () => {
+    if (downloadingPptx) return;
+    const isSplit = activePaneRef.current === "split";
+    const splitEl = isSplit ? splitApiRef.current?.getContentEl() ?? null : null;
+    if (isSplit && !splitEl) {
+      toast.info("اختار مستند للنص التاني الأول من القايمة اللي فوق");
+      return;
+    }
+    const contentEl = splitEl ?? contentRef.current;
+    const hasImages = !!contentEl?.querySelector("img");
+    if (!contentEl || (contentEl.innerText.trim() === "" && !hasImages)) {
+      toast.info("المستند فاضي — اكتب حاجة الأول وبعدين نزّل");
+      return;
+    }
+    const docTitle = isSplit ? splitApiRef.current?.getTitle() ?? "" : titleRef.current;
+    setDownloadingPptx(true);
+    const PROG_ID = "pptx-progress";
+    try {
+      await document.fonts.ready;
+      const paper = (contentEl?.closest(".paper") as HTMLElement | null) ?? null;
+      const { exportPptx } = await import("@/lib/pptx-export");
+      const { blob, fileName } = await exportPptx(contentEl, {
+        title: docTitle,
+        showHeader: headerVisibleRef.current,
+        now: new Date(),
+        paperW: paper?.clientWidth || paperWRef.current || undefined,
+        onProgress: (done, total) => {
+          toast.loading(`بجهّز شرائح الـ PowerPoint... ${done} من ${total}`, {
+            id: PROG_ID,
+            duration: Infinity,
+          });
+        },
+      });
+      toast.dismiss(PROG_ID);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast.success(
+        `نزل ملف الـ PowerPoint على جهازك ✅ (${fileName}) — كل صفحة شريحة كاملة بتبان زي الملف بالمللي: المعادلات والكلام والصور مفيش فيهم أي حاجة مكسورة`,
+        { duration: 5000 }
+      );
+    } catch (err) {
+      toast.dismiss(PROG_ID);
+      console.error(err);
+      toast.error("معرفتش أعمل ملف الـ PowerPoint دلوقتي — جرب تاني");
+    } finally {
+      setDownloadingPptx(false);
+    }
+  };
+
+  /* ---------- تحميل كصفحة ويب (.html) — الملخص كله صفحة تفاعلية في ملف واحد ----------
+   * بس أول بيفتح خانة باسورد اختيارية: لو كتبت باسورد الملف يتشفر
+   * وما يتفتحش غير بالباسورد (طلب المستخدم) */
+  const handleDownloadHtml = async (password?: string) => {
+    if (downloadingHtml) return;
+    const isSplit = activePaneRef.current === "split";
+    const splitEl = isSplit ? splitApiRef.current?.getContentEl() ?? null : null;
+    if (isSplit && !splitEl) {
+      toast.info("اختار مستند للنص التاني الأول من القايمة اللي فوق");
+      return;
+    }
+    const contentEl = splitEl ?? contentRef.current;
+    const hasImages = !!contentEl?.querySelector("img");
+    if (!contentEl || (contentEl.innerText.trim() === "" && !hasImages)) {
+      toast.info("المستند فاضي — اكتب حاجة الأول وبعدين نزّل");
+      return;
+    }
+    const docTitle = isSplit ? splitApiRef.current?.getTitle() ?? "" : titleRef.current;
+    setDownloadingHtml(true);
+    try {
+      const { buildStandaloneHtml } = await import("@/lib/html-export");
+      const { blob, fileName } = await buildStandaloneHtml(contentEl, {
+        title: docTitle,
+        showHeader: headerVisibleRef.current,
+        password: (password ?? "").trim() || undefined,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast.success(
+        password
+          ? `صفحة الويب نزلت محمية بكلمة سر (${fileName}) — أي حد يفتحها هيتطلب الباسورد الأول`
+          : `صفحة الويب نزلت على جهازك (${fileName}) — بتفتح من غير نت خالص وعلى الموبايل والكمبيوتر`,
+        { duration: 6000 }
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error("معرفتش أعمل صفحة الويب دلوقتي — جرب تاني");
+    } finally {
+      setDownloadingHtml(false);
+    }
+  };
+
   /* ---------- التظبيط: إعادة بناء من الصفر + تنضيف الفراغات والفواصل (زرار صفحة المعاينة) ---------- */
   const handleAdjust = () => {
     // التظبيط بيشتغل على المستند النشط زي المعاينة والتنزيل بالظبط
@@ -2543,6 +4376,7 @@ export default function DocEditor() {
         title: docTitle,
         now: new Date(),
         paperW: buildW,
+        showHeader: headerVisibleRef.current,
       });
       if (!isSplit) applyBuild(b);
       setPreviewPages(b.pages);
@@ -2637,13 +4471,15 @@ export default function DocEditor() {
           setSplitDocId((sd) => (sd !== null && sd === doc.id ? prevId || null : sd));
           // نفس تنظيف الفتح الأول: صور متكررة وأيقونات متلصقة وشارات قديمة وكلاسات وضع قديم
           const stripped = stripLegacyCleanViewClasses(content);
+          // نفس تصليح هامش لزقة الصور القديم في فتح النص التاني كمان
+          const floatFixed = normalizeLegacyFloatMargins(content);
           const dupes =
             removeLegacyDuplicateImages(content) + removeAdjacentDuplicateImages(content);
           const badges = content.querySelectorAll(".pdf-num");
           badges.forEach((n) => n.remove());
           // ومربعات الكتابة القديمة تحت الصور → فقرة كتابة عادية تحت الصورة
           const migratedNotes = migrateImageNotesToParagraphs(content);
-          if (dupes > 0 || badges.length > 0 || stripped > 0 || migratedNotes > 0) {
+          if (dupes > 0 || badges.length > 0 || stripped > 0 || migratedNotes > 0 || floatFixed > 0) {
             saveDoc({ id: doc.id, title: doc.title, html: content.innerHTML, updatedAt: Date.now() });
           }
           lastRangeRef.current = null;
@@ -3038,9 +4874,556 @@ export default function DocEditor() {
     });
   };
 
+  /* ---------- مفتاح توقيع الملفات المنزلة ---------- */
+  useEffect(() => {
+    // بعد التركيب — القيمة الحقيقية من التخزين المحلي (عشان ما نكسرش الـhydration)
+    setSigEnabled(isExportSignatureEnabled());
+  }, []);
+
+  const toggleSignature = () => {
+    const next = !sigEnabled;
+    setSigEnabled(next);
+    setExportSignatureEnabled(next);
+    toast.success(
+      next
+        ? "التوقيع رجع — هيظهر تحت في أي ملف بينزل (PDF/متواصل/Word/PowerPoint/صفحة الويب)"
+        : "التوقيع اتشال — الملفات اللي بتنزل من غير التوقيع خالص"
+    );
+  };
+
+  /* ---------- تثبيت التطبيق (PWA) — بيظهر لما الجهاز يدعم التثبيت ---------- */
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e as unknown as { prompt: () => void });
+    };
+    const onInstalled = () => {
+      setInstallEvt(null);
+      setIsStandalone(true);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    try {
+      setIsStandalone(
+        window.matchMedia("(display-mode: standalone)").matches ||
+          (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+      );
+    } catch {
+      /* ignore */
+    }
+    // تسخين مكتبات التصدير عشان أول تحميل ما يعلقش
+    const warm = setTimeout(() => {
+      void import("@/lib/html-export").catch(() => {});
+      void import("@/lib/qr-share").catch(() => {});
+    }, 1800);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+      clearTimeout(warm);
+    };
+  }, []);
+
+  const onInstallClick = async () => {
+    if (!installEvt) {
+      toast.info(
+        "التثبيت بيتفتح من المتصفح نفسه — على الموبايل: قايمة كروم ← «تثبيت التطبيق»، وعلى الكمبيوتر: أيقونة التثبيت جنب عنوان التبويبة",
+        { duration: 7000 }
+      );
+      return;
+    }
+    try {
+      installEvt.prompt();
+    } catch {
+      /* ignore */
+    }
+    setInstallEvt(null);
+  };
+
+  /* ---------- QR تثبيت التطبيق — زرار في القائمة الرئيسية (طلب المستخدم) ----------
+   * كود كبير لرابط التطبيق مع (?install=1) — اللي يمسحه بكاميرا الموبايل
+   * أو اللابتوب هيفتح البرنامج على طول بنافذة التثبيت الفورية (beforeinstallprompt)
+   * وينزل التطبيق بضغطة واحدة — مكتبة qrcode المدمجة (أخف وأسرع من CDN) */
+  const openInstallQr = async () => {
+    setInstallQrOpen(true);
+    if (installQrUrl) return;
+    try {
+      const QR = await import("qrcode");
+      const url = `${window.location.origin}/?install=1`;
+      const data = await QR.toDataURL(url, {
+        width: 320,
+        margin: 1,
+        color: { dark: "#2e1065", light: "#ffffff" },
+      });
+      setInstallQrUrl(data);
+    } catch {
+      /* QR فشل — الرابط شغال والمستخدم يقدر ينسخه */
+    }
+  };
+
+  const copyInstallLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/?install=1`);
+      toast.success("رابط التثبيت اتنسخ — ابعته لزمايلك");
+    } catch {
+      toast.error("معرفش أنسخ — انسخ الرابط بإيدك");
+    }
+  };
+
+  /* ---------- مشاركة التطبيق — ابعت الرابط لزمايلك (طلب المستخدم) ----------
+   * دوسة واحدة بتفتح قايمة المشاركة على الموبايل واللابتوب (Web Share API)،
+   * ولو الجهاز مش بيدعم المشاركة بننسخ الرابط ونطلع رسالة «تم نسخ رابط التطبيق» */
+  const shareAppAction = async () => {
+    const url = `${window.location.origin}${window.location.pathname}`;
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({
+          title: "Notes — محرر الملخصات",
+          text: "جرّب برنامج Notes — محرر ملخصات شيك يشتغل على الموبايل والكمبيوتر:",
+          url,
+        });
+        return; // قايمة المشاركة اتفتحت والمستخدم بعت الرابط
+      }
+      throw new Error("share-unsupported");
+    } catch (err) {
+      /* المستخدم قفل قايمة المشاركة من غير ما يبعت — مفيش رسالة ولا نسخ */
+      if ((err as DOMException | undefined)?.name === "AbortError") return;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("تم نسخ رابط التطبيق — ابعته لزمايلك");
+      } catch {
+        /* النسخ ممكن يفشل على المتصفحات القديمة — بنورّي الرابط للمستخدم ينسخه بإيده */
+        window.prompt("انسخ الرابط ده وابعته لزمايلك:", url);
+      }
+    }
+  };
+
+  /* ---------- QR Code واحد بس — الطريق النهائي بطلب المستخدم ----------
+   * «ارفع محتوى المحرر بالكامل (نصوص وألوان وصور وجداول) على خدمة تخزين
+   *  سحابية مجانية بدون تسجيل، وخد رابط قصير (ID صغير)، وحطه جوه رابط
+   *  موقعي (#p=..&u=..) وحوله لصورة QR واحدة بس» — واللي يمسح الكود
+   * بيفتح صفحة /r وبتسحب المحتوى من السحابة وتعرضه بنفس الخط والألوان
+   * والتنسيق مهما كان حجم الملخص. لو السحابة فشلت بنرجع للضغط المحلي. */
+  const openQrDialog = () => {
+    const c = contentRef.current;
+    const text = (c?.innerText ?? "").replace(/\u200b/g, "").trim();
+    if (!text) {
+      toast.info("المحرر فاضي — اكتب حاجة الأول وبعدين دوس QR Code");
+      return;
+    }
+    setQrOpen(true);
+    setQrBusy(true);
+    setQrDataUrl("");
+    setQrTooBig(false);
+    setQrHadImages(false);
+    setQrPacked(false);
+    void (async () => {
+      try {
+        const [
+          { default: QR },
+          {
+            compactHtmlForShare,
+            shrinkShareImages,
+            buildCloudShareUrl,
+            buildQrPayload,
+            buildQrShareUrl,
+          },
+        ] = await Promise.all([import("qrcode"), import("@/lib/qr-share")]);
+
+        /* المحتوى كامل بالصور — لو حجمه كبير بنضغط الصور على مراحل
+         * عشان الرفع يبقى سريع وينجح مهما كان حجم الملخص وعدد الصور
+         * (طلب المستخدم: «عاوز QR يشتغل مهما كان حجم وكتر الكلام والصور») */
+        const { html, hadImages } = compactHtmlForShare(c as HTMLElement, true);
+        setQrHadImages(hadImages);
+        const mkPayload = (h: string) =>
+          JSON.stringify({ t: (titleRef.current || "").slice(0, 140), h });
+        let payloadJson = mkPayload(html);
+        if (payloadJson.length > 1_500_000) {
+          payloadJson = mkPayload(await shrinkShareImages(html, { maxW: 820, quality: 0.72 }));
+        }
+        if (payloadJson.length > 4_000_000) {
+          payloadJson = mkPayload(await shrinkShareImages(html, { maxW: 640, quality: 0.55 }));
+        }
+        if (payloadJson.length > 8_000_000) {
+          payloadJson = mkPayload(await shrinkShareImages(html, { maxW: 480, quality: 0.42 }));
+        }
+
+        /* الطريق الأساسي: رفع سحابي ← رابط قصير جداً ← كود واحد */
+        let url = "";
+        try {
+          const res = await fetch("/api/paste", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: payloadJson }),
+          });
+          const obj = (await res.json()) as {
+            ok?: boolean;
+            p?: string;
+            u?: string;
+          };
+          if (obj?.ok && obj.p && obj.u) url = buildCloudShareUrl(obj.p, obj.u);
+        } catch {
+          /* السحابة مش متاحة — بنقع تحت للطريق الاحتياطي */
+        }
+
+        /* الطريق الاحتياطي: الضغط جوه الرابط نفسه (lz-string) — كود واحد برضه */
+        if (!url) {
+          const { html: packedHtml } = compactHtmlForShare(c as HTMLElement, false);
+          const encoded = buildQrPayload(titleRef.current, packedHtml);
+          url = buildQrShareUrl(encoded);
+          setQrPacked(true);
+          /* حدود الـQR الفيزيائية — لو الرابط المضغوط نفسه أطول من كده نعرض تنبيه */
+          if (url.length > 2200) {
+            setQrTooBig(true);
+            return;
+          }
+        }
+
+        const dataUrl = await QR.toDataURL(url, {
+          width: 780,
+          margin: 2,
+          errorCorrectionLevel: "L",
+          color: { dark: "#0f0f14", light: "#ffffff" },
+        });
+        setQrDataUrl(dataUrl);
+      } catch (err) {
+        console.error(err);
+        setQrTooBig(true);
+      } finally {
+        setQrBusy(false);
+      }
+    })();
+  };
+
+  /* ---------- الكتابة بالصوت — الكلام بيتكتب لوحده مكان مؤشر الكتابة ----------
+   * الكلام السريع كان بيتأخر وبيقف (مشكلة المستخدم) — الحل:
+   * 1) النتايج الوسيطة (interim) بتتكتب في مكان المؤشر فورًا وبتتحدّث لحظة بلحظة
+   *    فالمستخدم بيشوف الكلام بيتكتب معاه لايف، ولما النتيجة تثبت بتتبدل بالنص النهائي
+   * 2) كروم بيقفل التسجيل لو صمت شويه أو الشبكة خطت — بنرجّعه شغال تلقائي
+   *    بعد مهلة صغيرة (والمحاولة بتعيد نفسها لو حصل سباق في التشغيل) */
+  const interimNodeRef = useRef<Text | null>(null);
+
+  const caretAfterNode = (node: Node) => {
+    const sel = window.getSelection();
+    if (!sel) return;
+    const r = document.createRange();
+    r.setStartAfter(node);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  };
+
+  /* النص الوسيط المعلّق بيثبت مكانه — المؤشر بيجي بعده عشان الكلام الجاي يكمل مكانه */
+  const commitInterimNode = () => {
+    const node = interimNodeRef.current;
+    interimNodeRef.current = null;
+    if (node && node.isConnected) caretAfterNode(node);
+  };
+
+  const insertDictated = (text: string) => {
+    const c = contentRef.current;
+    if (!c) return;
+    restoreSelection();
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !c.contains(sel.anchorNode)) {
+      // مفيش مؤشر جوه المحرر — بنحطه في آخر المحتوى عشان الكلام يجي في مكانه الطبيعي
+      const r = document.createRange();
+      r.selectNodeContents(c);
+      r.collapse(false);
+      sel?.removeAllRanges();
+      sel?.addRange(r);
+    }
+    const t = text.replace(/\s+/g, " ").trim();
+    if (!t) return;
+    const ok = document.execCommand("insertText", false, ` ${t} `);
+    if (!ok) {
+      const r2 = window.getSelection()?.getRangeAt(0);
+      if (r2) {
+        r2.deleteContents();
+        r2.insertNode(document.createTextNode(` ${t} `));
+        r2.collapse(false);
+      }
+    }
+    markDirty();
+  };
+
+  /* الكتابة اللايفة للنتيجة الوسيطة — عقدة نص بتتحدّث في نفس المكان كل ثانية */
+  const updateInterim = (interim: string) => {
+    const c = contentRef.current;
+    if (!c) return;
+    let node = interimNodeRef.current;
+    const sel = window.getSelection();
+    if (!sel) return;
+    if (!node || !node.isConnected) {
+      restoreSelection();
+      if (sel.rangeCount === 0 || !c.contains(sel.anchorNode)) {
+        const r = document.createRange();
+        r.selectNodeContents(c);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      node = document.createTextNode(" ");
+      range.insertNode(node);
+      interimNodeRef.current = node;
+    }
+    node.textContent = ` ${interim.trim()} `;
+    caretAfterNode(node);
+  };
+
+  const stopDictation = (quiet = false) => {
+    commitInterimNode();
+    micActiveRef.current = false;
+    const rec = micRef.current;
+    micRef.current = null;
+    try {
+      rec?.stop();
+    } catch {
+      /* ignore */
+    }
+    setMicActive(false);
+    markDirty();
+    if (!quiet) toast.info("قفّلنا الكتابة بالصوت");
+  };
+
+  const toggleDictation = () => {
+    if (micActiveRef.current) {
+      stopDictation();
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      toast.error(
+        "المتصفح ده مش بيدعم الكتابة بالصوت — افتح البرنامج في Chrome أو Edge (وعلى الموبايل: كروم)"
+      );
+      return;
+    }
+    try {
+      const rec = new Ctor();
+      rec.lang = "ar-EG";
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (e) => {
+        let finalText = "";
+        let interimText = "";
+        for (let i = e.resultIndex; i < e.results.length; i += 1) {
+          const item = e.results[i];
+          if (!item) continue;
+          if (item.isFinal) finalText += item[0]?.transcript ?? "";
+          else interimText += item[0]?.transcript ?? "";
+        }
+        if (finalText.trim()) {
+          // النص الوسيط اللي كان مكتوب لايف بيتبدل بالنص النهائي نفسه — من غير تكرار
+          const node = interimNodeRef.current;
+          if (node && node.isConnected) {
+            interimNodeRef.current = null;
+            node.textContent = ` ${finalText.replace(/\s+/g, " ").trim()} `;
+            caretAfterNode(node);
+            markDirty();
+          } else {
+            insertDictated(finalText);
+          }
+        } else if (interimText.trim()) {
+          updateInterim(interimText);
+        }
+      };
+      rec.onerror = (e) => {
+        const err = e.error;
+        if (err === "not-allowed" || err === "service-not-allowed") {
+          toast.error("المايك مش مسموح — اسمح للبرنامج يستخدم المايك من إعدادات المتصفح");
+          stopDictation(true);
+        } else if (err === "audio-capture") {
+          toast.error("مفيش مايك متوصل — اتأكد إن الجهاز فيه مايك شغال");
+          stopDictation(true);
+        }
+        // no-speech / network / aborted: onend بيرجّع التسجيل لوحده — الكلام ما بيقفش
+      };
+      rec.onend = () => {
+        // كروم بيقفل التسجيل لو صمت شويه أو الشبكة خطت — بنرجّعه بعد مهلة صغيرة
+        // عشان المحرك يخلق، ولو حصل سباق في التشغيل بنحاول تاني تلقائي
+        if (!micActiveRef.current || micRef.current !== rec) return;
+        const retry = (delay: number) => {
+          setTimeout(() => {
+            if (!micActiveRef.current || micRef.current !== rec) return;
+            try {
+              rec.start();
+            } catch {
+              if (delay < 700) retry(delay + 250);
+            }
+          }, delay);
+        };
+        retry(250);
+      };
+      micRef.current = rec;
+      micActiveRef.current = true;
+      setMicActive(true);
+      rec.start();
+      toast.success("الكتابة بالصوت شغالة — اتكلم عادي، ودوس المايك تاني تقفلها");
+    } catch {
+      toast.error("معرفتش أفتح المايك — اتأكد إن المايك شغال وجرب تاني");
+    }
+  };
+
+  /* ---------- التسجيل الصوتي بيتنزل ملف على الجهاز (طلب المستخدم) ---------- */
+  const stopAudioRecording = () => {
+    const rec = audioRecRef.current;
+    audioRecRef.current = null;
+    setAudioActive(false);
+    try {
+      rec?.stop(); // الملف بيتنزل في onstop
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const startAudioRecording = async () => {
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      toast.error("المتصفح ده مش بيدعم التسجيل الصوتي — افتح البرنامج في Chrome أو Edge");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "audio/mp4";
+      const rec = new MediaRecorder(stream, { mimeType: mime });
+      audioChunksRef.current = [];
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        audioStreamRef.current = null;
+        const blob = new Blob(audioChunksRef.current, { type: mime });
+        if (blob.size === 0) {
+          toast.error("التسجيل طلع فاضي — جرب تاني");
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const d = new Date();
+        const two = (n: number) => String(n).padStart(2, "0");
+        const ext = mime === "audio/mp4" ? "m4a" : "webm";
+        a.href = url;
+        a.download = `تسجيل صوتي ${two(d.getDate())}-${two(d.getMonth() + 1)}-${d.getFullYear()} ${two(d.getHours())}-${two(d.getMinutes())}.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        toast.success("التسجيل خلص ونزل في التنزيلات على جهازك");
+      };
+      rec.start();
+      audioRecRef.current = rec;
+      audioStreamRef.current = stream;
+      setAudioActive(true);
+      toast.success("التسجيل شغال — اتكلم عادي، ودوس المايك تاني يقف وينزل الملف");
+    } catch {
+      toast.error("معرفتش أفتح المايك — اسمح للبرنامج يستخدم المايك وجرب تاني");
+    }
+  };
+
+  /* دوسة المايك: لو الكتابة بالصوت شغالة تقفلها، ولو التسجيل شغال يقفه وينزّل الملف،
+   * ولو مفيش حاجة شغالة تفتح القايمة بالخيارين (طلب المستخدم) */
+  const onMicButton = () => {
+    if (micActiveRef.current) {
+      stopDictation();
+      return;
+    }
+    if (audioActive) {
+      stopAudioRecording();
+      return;
+    }
+    const r = micMenuBtnRef.current?.getBoundingClientRect();
+    if (r)
+      setMicMenuPos({
+        top: r.bottom + 8,
+        /* القايمة عرضها 256px — بنقيّد المكان عشان ماتخرجش بره الشاشة على الموبايل */
+        right: Math.max(
+          8,
+          Math.min(window.innerWidth - r.right, window.innerWidth - 264)
+        ),
+      });
+    setMicMenuOpen(true);
+  };
+
+  // قايمة المايك بتقفل لو دوست بره عليها
+  useEffect(() => {
+    if (!micMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node | null;
+      if (t && micMenuBtnRef.current?.contains(t)) return;
+      const panel = document.getElementById("mic-menu-panel");
+      if (panel && t && panel.contains(t)) return;
+      setMicMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [micMenuOpen]);
+
+  /* ---------- كشف الموبايل + الكيبورد المفتوحة (الأداء على التلفون) ----------
+   * الموبايل = لمس أو شاشة صغيرة. الكيبورد المفتوحة بنتابعها بـvisualViewport:
+   * لما ارتفاع الشاشة المرئي يقل جامد يبقى المستخدم بيكتب — وقتها بنأجّل
+   * الشغل التقيل (بناء صفحات الـPDF والحفظ) لحد ما يقفل الكيبورد */
+  useEffect(() => {
+    const upd = () => {
+      mobileRef.current =
+        window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 640;
+    };
+    upd();
+    window.addEventListener("resize", upd);
+    return () => window.removeEventListener("resize", upd);
+  }, []);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const upd = () => {
+      kbOpenRef.current = vv.height < window.innerHeight * 0.78;
+    };
+    upd();
+    vv.addEventListener("resize", upd);
+    return () => vv.removeEventListener("resize", upd);
+  }, []);
+
+  /* درج «كل الأدوات» بيقفل بـEscape — والضغط على الخلفية بيقيقه من JSX */
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
+
+  // لو الصفحة اتقفلت والمايك لسه شغال — بنقفل كل حاجة نضيف
+  useEffect(() => {
+    return () => {
+      try {
+        audioRecRef.current?.stop();
+      } catch {
+        /* ignore */
+      }
+      audioStreamRef.current?.getTracks().forEach((t) => t.stop());
+      try {
+        micRef.current?.abort();
+      } catch {
+        /* ignore */
+      }
+      micActiveRef.current = false;
+    };
+  }, []);
+
   /* ---------- misc UI handlers ---------- */
-  const onInput = () => {
+  const onInput = (e?: React.FormEvent<HTMLDivElement>) => {
     const content = contentRef.current;
+    /* Enter بيقسّم الفقرة وبيورّث قفل الاتجاه للنص الجديد — بنفك القفل
+     * فورًا بشكل متزامن عشان الكتابة السريعة بعد Enter ما ترثش اتجاه غلط */
+    if (content && (e?.nativeEvent as InputEvent | undefined)?.inputType === "insertParagraph") {
+      resetDirsForParagraphSplit(content);
+    }
     if (content) {
       content.querySelectorAll<HTMLElement>(".pdf-note").forEach((n) => {
         if ((n.innerText || "").trim() === "" && n.innerHTML !== "") n.innerHTML = "";
@@ -3091,11 +5474,144 @@ export default function DocEditor() {
       </button>
     );
   };
+  /* قايمة «كل الأدوات» — درج جانبي بيفتح من الشمال زي قايمة مستنداتي بالظبط
+   * (طلب المستخدم) — وكل أيقونة جواه بلاطة بلون مختلف وشكل شيك جدًا */
+  const openMoreMenu = (target: "main" | "split") => {
+    setMoreTarget(target);
+    setMoreOpen(true);
+  };
 
+  const mlbl = (t: "main" | "split", s: string) => (t === "main" ? s : `${s} — النص التاني`);
+
+  const moreSec = (title: string, items: React.ReactNode) => (
+    <div key={title} className="more-sec">
+      <span className="more-sec-title">{title}</span>
+      {items}
+    </div>
+  );
+
+  /* بند في الدرج — أيقونة جوه بلاطة ملونة (كل أداة بلون مختلف — طلب المستخدم) */
+  const moreItem = (
+    key: string,
+    Icon: React.ComponentType<{ className?: string }>,
+    label: string,
+    onClick: () => void,
+    o?: { danger?: boolean; active?: boolean; disabled?: boolean; color?: string }
+  ) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitem"
+      disabled={o?.disabled}
+      onClick={() => {
+        setMoreOpen(false);
+        onClick();
+      }}
+      className={`more-item${o?.danger ? " danger" : ""}${o?.active ? " active" : ""}`}
+    >
+      <span className={`mi-ic mi-${o?.color ?? "violet"}`} aria-hidden>
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="flex-1 text-start">{label}</span>
+      {o?.active && <span className="more-dot" aria-hidden />}
+    </button>
+  );
+
+  const moreMenuBody = (t: "main" | "split") => {
+    const isM = t === "main";
+    /* الضيف والمشرف قفل عليه التحميل والنسخ — التحكم الإضافي (طلب المستخدم) */
+    const guestNoDownload =
+      liveInfo.status === "ready" &&
+      liveInfo.role === "guest" &&
+      !!liveInfo.cfg?.downloadBlocked;
+    const guestNoCopy =
+      liveInfo.status === "ready" &&
+      liveInfo.role === "guest" &&
+      !!liveInfo.cfg?.copyBlocked;
+    return (
+      <>
+        {isM && (
+          <div className="more-info">
+            <Images className="h-3.5 w-3.5 text-violet-600" aria-hidden />
+            <span>ملصوقة</span>
+            <span className="more-pill">{imgCounts.pasted}</span>
+            <span className="h-3 w-px bg-zinc-200" aria-hidden />
+            <span>PDF</span>
+            <span className="more-pill">{imgCounts.fromPdf}</span>
+          </div>
+        )}
+        {moreSec("التصدير", guestNoDownload ? (
+          <div className="more-locked-note">التحميل والمعاينة متقفلين من المشرف — الاستماع والكتابة بس</div>
+        ) : (
+          <>
+            {moreItem("pdf", Download, mlbl(t, "تنزيل PDF"), () => {
+              setActivePaneSafe(t);
+              void handleDownload();
+            }, { color: "rose", disabled: downloading })}
+            {moreItem("cont", ArrowDownToLine, mlbl(t, "نزّل متواصل بدون فواصل"), () => {
+              setActivePaneSafe(t);
+              void handleDownloadContinuous();
+            }, { color: "sky", disabled: downloadingCont || downloading })}
+            {moreItem("word", FileText, mlbl(t, "نزّل Word"), () => {
+              setActivePaneSafe(t);
+              void handleDownloadWord();
+            }, { color: "indigo", disabled: downloadingWord || downloadingPptx || downloadingCont || downloading })}
+            {moreItem("pptx", Presentation, mlbl(t, "نزّل PowerPoint"), () => {
+              setActivePaneSafe(t);
+              void handleDownloadPptx();
+            }, { color: "amber", disabled: downloadingPptx || downloadingWord || downloadingCont || downloading })}
+            {moreItem("sig", Signature, sigEnabled ? "شيل توقيع الملفات المنزلة" : "رجّع توقيع الملفات المنزلة", toggleSignature, { color: "fuchsia", active: sigEnabled })}
+            {moreItem("prev", Eye, mlbl(t, "معاينة شكل PDF النهائي"), () => {
+              setActivePaneSafe(t);
+              void openPreview();
+            }, { color: "cyan" })}
+          </>
+        ))}
+        {moreSec("أدوات الكتابة", (
+          <>
+            {!guestNoCopy && moreItem("copy", Copy, mlbl(t, "نسخ كل حاجة — الكلام والمعادلات والصور"), () =>
+              void copyAll(isM ? contentRef.current : splitApiRef.current?.getContentEl() ?? null), { color: "violet" })}
+            {moreItem("font1", Sparkles, mlbl(t, "الخط المنسق — عناوين واضحة ونص مرتب شيك"), () => improveFontAction(t), { color: "emerald" })}
+            {moreItem("font2", Undo2, mlbl(t, "الخط الأصلي — رجّع خط الكلام الملصوق"), () => restoreOriginalFontAction(t), { color: "teal" })}
+            {moreItem("enhance", Wand2, mlbl(t, "تحسين الصور — كل صور الملف تلقائيًا بجودة عالية جدًا"), () => { void enhanceImagesAction(t); }, { color: "fuchsia" })}
+            {isM && moreItem("split", Columns2, splitOpen ? "اقفل وضع الانقسام" : "وضع الانقسام — ملفين جنب بعض", toggleSplit, { color: "orange", active: splitOpen })}
+            {isM && moreItem("hdr", headerVisible ? EyeOff : Eye, headerVisible ? "اخفي مربع العنوان والتاريخ" : "اظهر مربع العنوان والتاريخ", toggleHeaderVisible, { color: "blue", active: headerVisible })}
+            {moreItem("erase", Eraser, mlbl(t, "مسح كل المحتوى"), () => clearAll(t), { color: "red", danger: true })}
+          </>
+        ))}
+        {moreSec("مشاركة وأدوات", (
+          <>
+            {moreItem("mic", audioActive ? AudioLines : Mic, micActive ? "قفل الكتابة بالصوت" : audioActive ? "قف التسجيل وانزّل الملف" : "المايك — اكتب بصوتك أو سجّل", onMicButton, { color: "pink", active: micActive || audioActive })}
+            {moreItem("conv", RefreshCw, "حوّل الملفات — أي ملف لأي صيغة", () => setConvOpen(true), { color: "lime" })}
+            {moreItem("liveroom", RadioIcon, "غرفة مشتركة — بث مباشر لزملائك", () => setLiveOpen(true), { color: "rose" })}
+          </>
+        ))}
+        {moreSec("البرنامج", (
+          <>
+            {!isStandalone && moreItem("install", Download, "تثبيت التطبيق — يشتغل من غير نت", onInstallClick, { color: "green" })}
+            {moreItem("qrinstall", QrCode, "QR تثبيت التطبيق — امسحه من موبايل تاني ونزّله بضغطة", () => void openInstallQr(), { color: "violet" })}
+            {moreItem("shareapp", Share2, "مشاركة التطبيق — ابعت الرابط لزمايلك", () => void shareAppAction(), { color: "sky" })}
+            {moreItem("full", isFullscreen ? Minimize2 : Maximize2, isFullscreen ? "الخروج من ملء الشاشة" : "ملء الشاشة", toggleFullscreen, { color: "slate" })}
+          </>
+        ))}
+      </>
+    );
+  };
   /* ---------- الشريط الكامل بكل الأدوات — بيرندر مرة لكل ملف ----------
    * في وضع الانقسام بيظهر مرتين: مرة فوق الورقة الرئيسية ومرة فوق ورقة النص التاني،
    * وكل شريط بيشتغل على الملف اللي واقف فوقه على طول — مفيش «نص نشط» ولا لغبطة:
    * الشريط اللي تحت الورقة ده ده شريطها هي، بكل أداة من أدواته كاملة */
+  /* زراير A- / A+ — تكبير وتصغير الخط خطوة خطوة على الكلام المحدد (طلب المستخدم) */
+  const bumpFontSize = (d: number, t: "main" | "split") => {
+    const px = Math.min(48, Math.max(8, fontSizeVal + d));
+    setFontSizeVal(px);
+    const ok = t === "main"
+      ? applyFontSizeMain(px, true)
+      : (splitApiRef.current?.applyFontSize(px, true) ?? false);
+    if (!ok) toastNoSelectionForSize();
+    if (t === "main") settleHistory();
+  };
+
   const barFor = (target: "main" | "split") => {
     const isMain = target === "main";
     // في شريط النص التاني بنضيف وصف صغير لعناوين الزراير — عشان تعرف الأداة دي بتاع أنهي ملف
@@ -3113,17 +5629,9 @@ export default function DocEditor() {
           {fmtBtn(Redo2, lbl("تقدم خطوة (إعادة)"), isMain ? historyRedo : () => splitApiRef.current?.redo(), undefined, "indigo")}
         </div>
 
-        {/* أدوات سريعة: المعادلات والنسخ */}
+        {/* المعادلات — من الأدوات الثابتة في الشريط (طلب المستخدم) */}
         <div className={chip}>
           {fmtBtn(Sigma, lbl("تحويل المعادلات للشكل الطبيعي"), () => convertAllEquations(target), undefined, "amber")}
-          {fmtBtn(Copy, lbl("نسخ كل حاجة — الكلام والمعادلات والصور"), () =>
-            void copyAll(isMain ? contentRef.current : splitApiRef.current?.getContentEl() ?? null), undefined, "teal")}
-        </div>
-
-        {/* زرارَي الخط: المنسق بيحسّن الشكل، والأصلي بيرجّع خط الكلام الملصوق — لكل ملف في شريطه */}
-        <div className={chip}>
-          {fmtBtn(null, lbl("الخط المنسق — بيخلي شكل الخط أحسن: عناوين واضحة ونص مرتب شيك"), () => improveFontAction(target), "الخط المنسق", "fuchsia")}
-          {fmtBtn(null, lbl("الخط الأصلي — بيرجّع الخط الأصلي بتاع الكلام اللي لصقته"), () => restoreOriginalFontAction(target), "الخط الأصلي", "rose")}
         </div>
 
         {/* الشكل والعرض: لون النص أيقونة بس من غير كلام عشان توفير مساحة (طلب المستخدم)،
@@ -3144,28 +5652,78 @@ export default function DocEditor() {
               <span className="h-1.5 w-1.5 rounded-full bg-white/90" />
             </span>
           </button>
-          {isMain && (
+          {/* شريط حجم الخط — حدد الكلام بالماوس وجرّ الشريط يكبر أو يصغر على طول،
+           * وكل شريط بيشتغل على الملف اللي واقف فوقه زي باقي الأدوات */}
+          <span
+            dir="ltr"
+            title={lbl("حجم الخط — حدد الكلام وجرّ الشريط أو استخدم A- / A+")}
+            className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-white px-1.5 ring-1 ring-zinc-200 shadow-sm"
+          >
             <button
               type="button"
-              title="وضع الانقسام — كل ملف معاه شريطه الكامل"
-              aria-label="وضع الانقسام"
-              aria-pressed={splitOpen}
-              data-c="cyan"
-              className={`tb-btn shrink-0 ${splitOpen ? "active" : ""}`}
+              title={lbl("صغّر الخط")}
+              aria-label={lbl("صغّر الخط")}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={toggleSplit}
+              onClick={() => bumpFontSize(-1, target)}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-[11px] font-black text-zinc-600 transition hover:bg-violet-100 hover:text-violet-700"
             >
-              <Columns2 className="h-4 w-4" />
+              A-
             </button>
-          )}
+            <input
+              type="range"
+              min={8}
+              max={48}
+              step={1}
+              value={fontSizeVal}
+              aria-label={lbl("حجم الخط")}
+              className="w-14 cursor-pointer accent-violet-600 sm:w-20"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setActivePaneSafe(target);
+                fontSizeDragRef.current = false;
+              }}
+              onChange={(e) => {
+                const px = Number(e.currentTarget.value);
+                setFontSizeVal(px);
+                const first = !fontSizeDragRef.current;
+                fontSizeDragRef.current = true;
+                const ok =
+                  target === "main"
+                    ? applyFontSizeMain(px, first)
+                    : (splitApiRef.current?.applyFontSize(px, first) ?? false);
+                if (!ok) toastNoSelectionForSize();
+              }}
+              onPointerUp={() => {
+                fontSizeDragRef.current = false;
+                if (target === "main") settleHistory();
+              }}
+              onKeyUp={() => {
+                fontSizeDragRef.current = false;
+                if (target === "main") settleHistory();
+              }}
+            />
+            <button
+              type="button"
+              title={lbl("كبّر الخط")}
+              aria-label={lbl("كبّر الخط")}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => bumpFontSize(1, target)}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-[11px] font-black text-zinc-600 transition hover:bg-violet-100 hover:text-violet-700"
+            >
+              A+
+            </button>
+            <span className="min-w-[22px] rounded-full bg-gradient-to-l from-violet-600 to-fuchsia-600 px-1.5 py-0.5 text-center text-[10.5px] font-black leading-4 text-white shadow-sm">
+              {fontSizeVal}
+            </span>
+          </span>
         </div>
 
-        {/* الملف: رفع PDF + مسح المحتوى — بيشغلوا الملف اللي الشريط ده واقف فوقه */}
+        {/* رفع الملف — من الأدوات الثابتة في الشريط — أي ملف مهما كان (طلب المستخدم) */}
         <div className={chip}>
           <button
             type="button"
-            title={lbl("رفع ملف PDF — كل صفحة صورة وتحتها فراغ للكتابة")}
-            aria-label={lbl("رفع ملف PDF")}
+            title={lbl("رفع ملف — PDF أو Word أو PowerPoint أو TXT أو HTML أو صورة، وكلها بتتحول لمحتوى ورقة")}
+            aria-label={lbl("رفع ملف — أي ملف مهما كان")}
             onClick={() => {
               uploadTargetRef.current = target;
               pdfInputRef.current?.click();
@@ -3174,104 +5732,94 @@ export default function DocEditor() {
           >
             <FileUp className="h-4 w-4" />
           </button>
-          {fmtBtn(Eraser, lbl("مسح كل المحتوى"), () => clearAll(target), undefined, "red")}
         </div>
 
-        {/* الإخراج: معاينة + تنزيل PDF + التنزيل المتواصل */}
+        {/* تحميل كصفحة ويب — من الأدوات الثابتة في الشريط (طلب المستخدم) */}
         <div className={chip}>
-          {fmtBtn(Eye, lbl("معاينة شكل PDF النهائي"), () => {
-            setActivePaneSafe(target);
-            void openPreview();
-          }, undefined, "emerald")}
+          {/* تحميل كصفحة ويب (.html) — الملخص كله في ملف واحد يفتح من غير نت على الموبايل والكمبيوتر */}
           <button
             type="button"
-            title="تنزيل PDF على جهازك — للملف اللي الشريط ده واقف فوقه"
-            aria-label={lbl("تنزيل PDF")}
-            disabled={downloading}
+            title="تحميل كصفحة ويب (.html) — الملخص كله بيتحول لصفحة ويب شيك في ملف واحد: بتفتح من غير نت وعلى الموبايل والكمبيوتر، وبيها وضع ليلي ونهاري وتكبير خط وفهرس للعناوين"
+            aria-label={lbl("تحميل كصفحة ويب (.html)")}
+            disabled={downloadingHtml || downloadingPptx || downloadingWord || downloadingCont || downloading}
             onClick={() => {
               setActivePaneSafe(target);
-              void handleDownload();
+              setHtmlPwOpen(true);
             }}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white shadow-sm transition hover:bg-zinc-700 disabled:opacity-50"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-100 text-teal-700 shadow-sm transition hover:bg-teal-200 disabled:opacity-50"
           >
-            {downloading ? (
+            {downloadingHtml ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Download className="h-4 w-4" />
-            )}
-          </button>
-          {/* التنزيل المتواصل — ملف واحد طويل من غير أي فواصل ولا أرقام صفحات */}
-          <button
-            type="button"
-            title="نزّل متواصل — ملف PDF واحد طويل من غير أي فواصل ولا أرقام صفحات، كل المحتوى ورا بعض"
-            aria-label={lbl("نزّل متواصل بدون فواصل")}
-            disabled={downloadingCont || downloading}
-            onClick={() => {
-              setActivePaneSafe(target);
-              void handleDownloadContinuous();
-            }}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700 shadow-sm transition hover:bg-violet-200 disabled:opacity-50"
-          >
-            {downloadingCont ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowDownToLine className="h-4 w-4" />
+              <FileCode2 className="h-4 w-4" />
             )}
           </button>
         </div>
 
-        {/* مربع عداد الصور: الملصوقة بنفسك — بتاع المستند الرئيسي بس */}
-        {isMain && (
-          <>
+        {/* QR Code — أيقونة في الشريط الرئيسي جمب الأيقونات (طلب المستخدم) */}
+        <div className={chip}>
+          <button
+            type="button"
+            title="QR Code — كود واحد للملخص كله: امسحه بكاميرا الموبايل يفتح الملخص كامل بنفس التنسيق والألوان"
+            aria-label={lbl("QR Code")}
+            onClick={() => {
+              setActivePaneSafe(target);
+              openQrDialog();
+            }}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-cyan-500 to-sky-600 text-white shadow-sm shadow-cyan-600/25 transition hover:brightness-110"
+          >
+            <QrCode className="h-4 w-4" />
+          </button>
+          {/* إخفاء شريط الأدوات — أيقونة متدرجة شيك عشان مساحة كتابة أكبر (طلب المستخدم) */}
+          <button
+            type="button"
+            title={lbl("خفي شريط الأدوات — مساحة كتابة أكبر")}
+            aria-label={lbl("خفي شريط الأدوات")}
+            disabled={downloading}
+            onClick={() => setBarHidden(true)}
+            className="group relative inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-tr from-amber-400 via-orange-500 to-rose-500 text-white shadow-md shadow-orange-500/30 ring-1 ring-white/40 transition hover:brightness-110 hover:shadow-lg hover:shadow-orange-500/45 disabled:opacity-50"
+          >
             <span
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 bg-white px-2.5 py-1.5 text-[11.5px] font-extrabold text-zinc-600"
-              title="عدد الصور اللي لصقتها بنفسك في المستند — وعدد صور صفحات ملف PDF اللي رفعتها"
-            >
-              <Images className="h-3.5 w-3.5 text-violet-600" aria-hidden />
-              <span>ملصوقة</span>
-              <span className="min-w-[18px] rounded-full bg-violet-100 px-1.5 text-center leading-4 text-violet-700">
-                {imgCounts.pasted}
-              </span>
-              <span className="h-3 w-px bg-zinc-200" aria-hidden />
-              <span>PDF</span>
-              <span className="min-w-[18px] rounded-full bg-violet-100 px-1.5 text-center leading-4 text-violet-700">
-                {imgCounts.fromPdf}
-              </span>
-            </span>
-            <span className="mx-1.5 h-6 w-px shrink-0 bg-zinc-200" />
-          </>
-        )}
+              aria-hidden
+              className="absolute inset-0 -translate-x-full bg-gradient-to-l from-transparent via-white/35 to-transparent transition-transform duration-500 group-hover:translate-x-full"
+            />
+            <PanelTopClose className="relative h-4 w-4" />
+          </button>
+        </div>
 
-        {/* ✅ عدّاد «صفحة X من Y» اتشال نهائيًا من الشريط — المستخدم طلب شيل
-         * الشريط اللي فيه أرقام الصفحات. العدّ الداخلي (setCurrentPage /
-         * setSplitStats) شغال زي ما هو تحت الكوتش عشان منطق الفواصل في وضع
-         * الانقسام يفضل سليم، بس مفيش أي رقم صفحة ظاهر للمستخدم */}
+        {/* ✅ باقي الأدوات كلها (تنزيلات/معاينة/توقيع/نسخ/خطوط/انقسام/مايك/عرض/تحويل/
+         * تثبيت/ملء شاشة/مسح) في درج «كل الأدوات» الجانبي على الشمال — طلب المستخدم */}
 
-        {/* ملء الشاشة — بيوسّع الصفحة كلها على الشاشة، وزرار يرجّعها */}
+        {/* توقيع المطور — نص رسمي ثابت محمي بالكامل: مش بيتحدد ولا بيتعدل ولا بيتسحب */}
+        <span
+          dir="ltr"
+          contentEditable={false}
+          suppressContentEditableWarning
+          draggable={false}
+          title="Created by Eng. Ziad Hamed — DTU Autotronics"
+          className="inline-flex shrink-0 select-none items-center gap-1.5 rounded-full bg-gradient-to-l from-violet-600 via-fuchsia-600 to-amber-500 px-2.5 py-1.5 text-[10.5px] shadow-[0_3px_18px_rgba(168,85,247,0.45)] ring-1 ring-white/40 transition hover:shadow-[0_4px_24px_rgba(217,70,239,0.55)] hover:brightness-105 sm:gap-2 sm:px-4 sm:text-[12.5px]"
+          style={{ userSelect: "none", WebkitUserSelect: "none" }}
+        >
+          <Sparkles className="h-3.5 w-3.5 text-amber-200" aria-hidden />
+          <span className="font-semibold text-white/85">Created by</span>
+          <span className="font-black tracking-wide text-white">Eng. Ziad Hamed</span>
+          <span className="h-3 w-px bg-white/45" aria-hidden />
+          <span className="font-extrabold tracking-wider text-amber-200">DTU - Autotronics</span>
+        </span>
+
+        {/* قايمة «الكل» — سهم جانبي مده في الجنب، شيك ومن غير أي لمعة أو تنوير
+         * (طلب المستخدم: «بدل كلمة الكل خليها سهم جانبي مده في الجنب وشكه شيك جداً
+         *  ومش عاوز الأيقونة تنور وتطفي») — بفتح درج كل الأدوات من الشمال */}
         <button
           type="button"
-          title={isFullscreen ? "الخروج من ملء الشاشة" : "ملء الشاشة — الصفحة كلها من غير حواف"}
-          aria-label={isFullscreen ? "الخروج من ملء الشاشة" : "ملء الشاشة"}
-          onClick={toggleFullscreen}
-          className="tb-btn shrink-0"
+          data-more-btn
+          title="كل الأدوات — القايمة الكاملة مرتبة مجموعات"
+          aria-label="كل الأدوات"
+          aria-expanded={moreOpen && moreTarget === target}
+          onClick={() => openMoreMenu(target)}
+          className="ml-auto inline-flex h-8 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-l from-violet-600 to-fuchsia-600 text-white shadow-sm shadow-violet-600/20 transition-colors hover:from-violet-500 hover:to-fuchsia-500"
         >
-          {isFullscreen ? (
-            <Minimize2 className="h-4 w-4" />
-          ) : (
-            <Maximize2 className="h-4 w-4" />
-          )}
-        </button>
-
-        {/* زرار خفي الشريط — بيخفي شريطَي الملفين مع بعض، ويرجعهم بزرار إظهار الشريط */}
-        <button
-          type="button"
-          title="خفي الشريط — مساحة كتابة أكبر، وترجعه بزرار إظهار الشريط"
-          aria-label="خفي شريط الأدوات"
-          disabled={downloading}
-          onClick={() => setBarHidden(true)}
-          className="tb-btn shrink-0"
-        >
-          <PanelTopClose className="h-4 w-4" />
+          <ChevronsLeft className="h-4.5 w-4.5" />
         </button>
       </div>
     );
@@ -3279,7 +5827,7 @@ export default function DocEditor() {
 
   return (
     <div
-      className="flex h-[100dvh] flex-col overflow-hidden bg-white text-zinc-900"
+      className={`flex h-[100dvh] flex-col overflow-hidden bg-white text-zinc-900 ${headerVisible ? "" : "header-hidden"}`}
       style={{
         // لما قايمة المستندات تكون مفتوحة — الصفحة كلها بتراجع شوية
         // عشان الورقة والشريط ما يفضلوش مغطيين بالقايمة (مفيش كلام وراها أبدًا)
@@ -3287,6 +5835,18 @@ export default function DocEditor() {
         transition: "padding 0.28s ease",
       }}
     >
+      {/* شريط تقدم القراءة — زي صفحة الويب بالظبط: بيملى مع السكرول */}
+      <div ref={edProgRef} className="ed-progress" aria-hidden />
+      {/* شارة نسبة الزوم أثناء القرص بالصوابع — عناصر ثابتة بتتحدث بالـ DOM مباشر
+       * من غير أي ريندر (الريندر وقت القرص كان سبب الرعشة والتهنيج) */}
+      <div
+        ref={zoomTipRef}
+        dir="ltr"
+        aria-hidden
+        className="pointer-events-none fixed left-1/2 top-14 z-[90] -translate-x-1/2 rounded-full bg-zinc-900/85 px-3.5 py-1.5 text-[12px] font-black text-white opacity-0 shadow-xl backdrop-blur transition-opacity duration-200"
+      >
+        100%
+      </div>
       {/* قايمة المستندات — سهم صغير بيظهرها ويخفيها في أي وقت */}
       <DocsSidebar
         docs={docsList}
@@ -3312,7 +5872,7 @@ export default function DocEditor() {
         onRestoreDoc={restoreDocAction}
         onDeleteForever={deleteDocForeverAction}
       />
-      {/* زرار إظهار الشريط — صغير وشيك، بيظهر بس لما الشريط يكون مخفي */}
+      {/* زرار إظهار الشريط — ثابت من غير أي نبضة ولا وميض (طلب المستخدم: السهم متنورش ويطفي) */}
       {barHidden && (
         <button
           type="button"
@@ -3320,9 +5880,9 @@ export default function DocEditor() {
           aria-label="إظهار شريط الأدوات"
           onClick={() => setBarHidden(false)}
           style={{ top: splitOpen ? 52 : undefined }}
-          className="fixed left-2.5 top-2.5 z-50 inline-flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-600 shadow-md shadow-zinc-900/10 backdrop-blur transition hover:scale-[1.08] hover:text-zinc-900"
+          className="fixed left-2.5 top-2.5 z-50 inline-flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-violet-600 to-fuchsia-600 text-white shadow-lg shadow-fuchsia-600/45 ring-2 ring-white/70 transition hover:scale-[1.12] hover:brightness-110"
         >
-          <PanelTopOpen className="h-3.5 w-3.5 text-violet-600" />
+          <PanelTopOpen className="relative h-4.5 w-4.5" />
         </button>
       )}
       {/* ============ الشريط الكبير — فوق الورقة الرئيسية، وبيختفي لما الانقسام يفتح
@@ -3333,7 +5893,9 @@ export default function DocEditor() {
             className="mx-auto max-w-[1500px] overflow-hidden transition-all duration-300 ease-out"
             style={{ maxHeight: barHidden ? 0 : 260, opacity: barHidden ? 0 : 1 }}
           >
-            <div className="mt-2 sm:mt-3">{barFor("main")}</div>
+            {/* على الموبايل بنسيب الشريط تحت زرار قايمة المستندات الثابت في الزاوية
+             * عشان ميتغطيش عليه (كان بيقف فوق بادج Notes وبيخفيه) */}
+            <div className="mt-12 sm:mt-3">{barFor("main")}</div>
           </div>
         </header>
       )}
@@ -3359,7 +5921,7 @@ export default function DocEditor() {
         {/* رأس الملف الرئيسي في وضع الانقسام — مربع اختيار المستند لوحده في سطر خاص
             زي رأس الملف التاني بالظبط، مش جوه الشريط — وأي مستند ينفع يتنقل هنا */}
         {splitOpen && (
-          <div className="flex shrink-0 items-center gap-1.5 border-b border-zinc-200/70 bg-white px-2 py-1.5">
+          <div className="mt-12 flex shrink-0 items-center gap-1.5 border-b border-zinc-200/70 bg-white px-2 py-1.5 sm:mt-0">
             <FileText className="h-4 w-4 shrink-0 text-violet-600" aria-hidden />
             <select
               value={currentId}
@@ -3388,21 +5950,75 @@ export default function DocEditor() {
             <div className="px-2 pt-2 sm:px-3">{barFor("main")}</div>
           </div>
         )}
+
+        {/* ===== إطار مشاركة الشاشة — إطار كبير وواضح فوق المحرر عند كل المتصلين (طلب المستخدم) ===== */}
+        {liveScreenStream && (
+          liveScreenMin ? (
+            <div className="screen-frame-min" dir="rtl">
+              <MonitorUp className="h-3.5 w-3.5" />
+              <span>شاشة المشرف بتتبث لايف</span>
+              <button
+                type="button"
+                className="screen-frame-btn dark"
+                onClick={() => setLiveScreenMin(false)}
+              >
+                عرض ⛶
+              </button>
+            </div>
+          ) : (
+            <div className="screen-frame" dir="rtl">
+              <div className="screen-frame-head">
+                <MonitorUp className="h-4 w-4 shrink-0" />
+                <b className="shrink-0">شاشة المشرف — بث لايف</b>
+                <span className="screen-frame-live" aria-hidden="true">
+                  مباشر
+                </span>
+                <span style={{ flex: 1 }} aria-hidden="true" />
+                <button
+                  type="button"
+                  className="screen-frame-btn"
+                  onClick={liveScreenFullscreen}
+                  title="تكبير بملء الشاشة — تشوف التفاصيل والخط الصغير بوضوح"
+                >
+                  Fullscreen ⛶
+                </button>
+                <button
+                  type="button"
+                  className="screen-frame-btn"
+                  onClick={() => setLiveScreenMin(true)}
+                  title="صغّر الإطار عشان مساحة الكتابة"
+                >
+                  تصغير
+                </button>
+              </div>
+              <video ref={screenVideoRef} autoPlay playsInline />
+            </div>
+          )
+        )}
+
       <main
         ref={scrollAreaRef}
-        className="nice-scroll relative flex-1 overflow-y-auto overflow-x-hidden"
+        className={`nice-scroll zoom-scroll relative flex-1 overflow-y-auto ${editorZoom > 1.02 ? "overflow-x-auto" : "overflow-x-hidden"}`}
       >
         <div
-          style={{ height: (paperH + 64) * scale }}
-          className="flex w-full justify-center"
+          ref={zoomWrapRef}
+          style={{
+            height: (paperH + 64) * scale * editorZoom,
+            width: paperW * scale * editorZoom,
+          }}
+          className="relative mx-auto"
         >
           <div
             ref={transformRef}
             style={{
-              transform: `scale(${scale})`,
-              transformOrigin: "top center",
+              transform: `scale(${scale * editorZoom})`,
+              transformOrigin: "top left",
+              position: "absolute",
+              top: 0,
+              left: 0,
+              willChange: "transform",
+              backfaceVisibility: "hidden",
               width: paperW,
-              flexShrink: 0,
             }}
             className="pt-6 pb-10"
           >
@@ -3429,12 +6045,7 @@ export default function DocEditor() {
                     spellCheck={false}
                     className="dh-title"
                   />
-                  <span className="dh-dot" aria-hidden />
-                  <span className="dh-date">
-                    {now ? `${formatDayName(now)}، ${formatFullDate(now)}` : "..."}
-                  </span>
-                  <span className="dh-dot" aria-hidden />
-                  <span className="dh-time">{now ? formatClock(now) : "--:--"}</span>
+                  <HeaderClock />
                 </div>
               </div>
 
@@ -3533,7 +6144,7 @@ export default function DocEditor() {
             onFocusPane={() => setActivePaneSafe("split")}
             onEdited={scheduleSplitStats}
             bar={
-              /* شريط النص التاني الكامل — نفس أدوات الشريط الرئيسي بالظبط،
+              /* شريط النص التاني الكامل — نفس أدوات الشريط الرئيسي بالظبط,
                * بس بيشتغل على الملف اللي في النص التاني بس */
               <div
                 className="shrink-0 overflow-hidden transition-all duration-300 ease-out"
@@ -3612,8 +6223,8 @@ export default function DocEditor() {
           >
             <button
               type="button"
-              aria-label="حط الصورة على اليمين"
-              title="حط الصورة على اليمين"
+              aria-label="زقّ الصورة في الحافة اليمين والكلام بيتكتب قصادها"
+              title="زقّ الصورة في الحافة اليمين — لازقة في الجنب والكلام بيتكتب قصادها عادي"
               className={`img-tool-btn${imgAlign === "right" ? " active" : ""}`}
               onClick={() => alignSelectedImage("right")}
             >
@@ -3630,8 +6241,8 @@ export default function DocEditor() {
             </button>
             <button
               type="button"
-              aria-label="حط الصورة على الشمال"
-              title="حط الصورة على الشمال"
+              aria-label="زقّ الصورة في الحافة الشمال والكلام بيتكتب قصادها"
+              title="زقّ الصورة في الحافة الشمال — لازقة في الجنب والكلام بيتكتب قصادها عادي"
               className={`img-tool-btn${imgAlign === "left" ? " active" : ""}`}
               onClick={() => alignSelectedImage("left")}
             >
@@ -3708,16 +6319,242 @@ export default function DocEditor() {
         </>
       )}
 
-      {/* hidden inputs */}
+      {/* ===== الغرفة المشتركة المباشرة — شريط علوي بالعداد والمايك والكاميرا (طلب المستخدم) ===== */}
+      {liveInfo.status === "ready" && (liveInfo.role === "host" || liveInfo.role === "guest") && (
+        <div className="live-fab" dir="rtl">
+          <span className="live-fab-dot" aria-hidden="true" />
+          <span className="live-fab-live">مباشر 🔴</span>
+          {/* عداد مدة البث — يتزامن مع المشرف (طلب المستخدم) */}
+          <span className="live-fab-timer" dir="ltr" aria-label="مدة البث">
+            {fmtLiveDur(liveElapsed)}
+          </span>
+          <span className="live-fab-code" dir="ltr">
+            {liveInfo.code}
+          </span>
+          <span className="live-fab-meta">
+            {liveInfo.role === "host"
+              ? `${liveInfo.mode === "edit" ? "تعديل مشترك" : "مشاهدة فقط"} — ${liveInfo.peers ?? 1} متصلين`
+              : liveInfo.perms?.write
+                ? "أنت بتكتب معاهم"
+                : "أنت بتشوف وتسمع بس"}
+          </span>
+          {/* مايك وكاميرا — الضيف اللي مالوش إذن: الضغطة بتبعت طلب للمشرف */}
+          <button
+            type="button"
+            className="live-fab-ic"
+            data-on={(liveInfo.myMedia?.audio ?? false) ? "1" : undefined}
+            data-locked={liveInfo.role === "guest" && !liveInfo.perms?.mic ? "1" : undefined}
+            title={liveInfo.myMedia?.audio ? "اقفل المايك" : "افتح المايك"}
+            aria-label="المايك"
+            onClick={() => void liveToggleMedia("mic")}
+          >
+            <Mic className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            className="live-fab-ic"
+            data-on={(liveInfo.myMedia?.video ?? false) ? "1" : undefined}
+            data-locked={liveInfo.role === "guest" && !liveInfo.perms?.cam ? "1" : undefined}
+            title={liveInfo.myMedia?.video ? "اقفل الكاميرا" : "افتح الكاميرا"}
+            aria-label="الكاميرا"
+            onClick={() => void liveToggleMedia("cam")}
+          >
+            <VideoIcon className="h-4 w-4" />
+          </button>
+          {/* مشاركة الشاشة — للمشرف بس ولو الجهاز بيدعم، والموبايل مش هيشوفها (طلب المستخدم) */}
+          {liveInfo.role === "host" && screenSupported && (
+            <button
+              type="button"
+              className="live-fab-ic"
+              data-on={liveScreenActive ? "1" : undefined}
+              title={liveScreenActive ? "إيقاف مشاركة الشاشة" : "مشاركة الشاشة 🖥️"}
+              aria-label="مشاركة الشاشة"
+              onClick={() => void liveToggleScreen()}
+            >
+              <MonitorUp className="h-4 w-4" />
+            </button>
+          )}
+          {/* رسالة خاصة — للضيف (طلب المستخدم) */}
+          {liveInfo.role === "guest" && (
+            <>
+              <button
+                type="button"
+                className="live-fab-ic"
+                data-on={liveHandUp ? "1" : undefined}
+                title={liveHandUp ? "إيدك مرفوعة — استنى المشرف" : "ارفع إيدك ✋"}
+                aria-label="ارفع إيدك"
+                onClick={() => liveRaiseHand(!liveHandUp)}
+              >
+                <Hand className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                className="live-fab-ic"
+                title="رسالة خاصة للمشرف 🔒"
+                aria-label="رسالة خاصة للمشرف"
+                onClick={liveOpenDmHost}
+              >
+                <MessageCircle className="h-4 w-4" />
+                {Object.values(liveDmUnread).reduce((a, b) => a + b, 0) > 0 && (
+                  <span className="live-fab-badge" aria-hidden="true">
+                    {Math.min(9, Object.values(liveDmUnread).reduce((a, b) => a + b, 0))}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="live-fab-ic"
+            title="الغرفة والصلاحيات"
+            aria-label="الغرفة والصلاحيات"
+            onClick={() => setLiveOpen(true)}
+          >
+            <UsersIcon className="h-4 w-4" />
+            {(liveRequests.length + liveJoinReqs.length) > 0 && (
+              <span className="live-fab-badge" aria-hidden="true">
+                {liveRequests.length + liveJoinReqs.length}
+              </span>
+            )}
+          </button>
+          <button type="button" className="live-fab-stop" onClick={liveOnLeave}>
+            {liveInfo.role === "host" ? "إنهاء البث" : "خروج من الغرفة"}
+          </button>
+        </div>
+      )}
+
+      {/* شبكة الفيديو العائمة — نافذة صغيرة قابلة للسحب والتصغير (طلب المستخدم) */}
+      {liveInfo.status === "ready" && (
+        <LiveVideoGrid
+          members={liveInfo.members ?? []}
+          myId={liveInfo.myId ?? ""}
+          streams={liveStreams}
+          localStream={liveLocalStream}
+        />
+      )}
+
+      {/* المحادثة الخاصة DM — نافذة عائمة مستقلة بتشتغل لو نافذة الغرفة مقفولة (طلب المستخدم) */}
+      <LiveDmPopup
+        open={!!liveDmWith}
+        peerName={liveDmWith?.name ?? ""}
+        msgs={liveDmWith ? (liveDmMsgs[liveDmWith.id] ?? []) : []}
+        onSend={liveSendDm}
+        onClose={liveCloseDm}
+      />
+
+      {/* بطاقة التصويت السريع العائمة — للضيف بس فوق المحرر حتى لو نافذة الغرفة مقفولة
+        * (المشرف شايف النتايج جوه النافذة نفسها — طلب المستخدم) */}
+      {livePoll && liveInfo.role === "guest" && (
+        <div className="live-poll-float" dir="rtl" role="dialog" aria-label="تصويت سريع">
+          <span className="live-poll-float-head">
+            <BarChart3 className="h-3.5 w-3.5" />
+            تصويت سريع {livePoll.closed ? "— النتيجة النهائية" : "— صوّت دلوقتي"}
+          </span>
+          <b className="live-poll-float-q">{livePoll.question}</b>
+          <div className="live-poll-float-opts">
+            {livePoll.options.map((o, i) => {
+              const pct =
+                livePoll.voters > 0
+                  ? Math.round(((livePoll.counts[i] ?? 0) / livePoll.voters) * 100)
+                  : 0;
+              const mine = livePoll.myVote === i;
+              return livePoll.closed ? (
+                <div className="live-poll-bar" key={i}>
+                  <span className="live-poll-bar-label">{o}</span>
+                  <span className="live-poll-bar-track" aria-hidden="true">
+                    <span style={{ width: `${pct}%` }} />
+                  </span>
+                  <b className="live-poll-bar-pct" dir="ltr">{pct}%</b>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  key={i}
+                  className="live-poll-opt"
+                  data-mine={mine ? "1" : undefined}
+                  onClick={() => liveVotePoll(livePoll.id, i)}
+                >
+                  <span>{o}</span>
+                  <b dir="ltr">{pct}%</b>
+                </button>
+              );
+            })}
+          </div>
+          <span className="live-poll-float-meta">
+            {livePoll.closed
+              ? `صوّت ${livePoll.voters} — التصويت اتقفل`
+              : livePoll.myVote !== undefined
+                ? `صوتك اتسجل — صوّت ${livePoll.voters} — تقدر تغيّر اختيارك`
+                : `صوّت ${livePoll.voters} — النسبة بتتحديث لايف`}
+          </span>
+        </div>
+      )}
+
+      {/* التثبيت التلقائي — ?install=1 جاي من مسح QR التثبيت (طلب المستخدم) */}
+      <PwaInstallBanner />
+
+      {/* نافذة الغرفة المشتركة — كلمة سر المشرف/غرفة الانتظار/السويتشات/الشات */}
+      <LiveRoomModal
+        open={liveOpen}
+        onClose={() => setLiveOpen(false)}
+        info={liveInfo}
+        initialCode={liveAutoJoinCodeRef.current}
+        onCreate={liveOnCreate}
+        onJoin={liveOnJoin}
+        onLeave={liveOnLeave}
+        onSetPerm={liveSetPerm}
+        onSetAll={liveSetAll}
+        onRequestPerm={liveRequestPerm}
+        joinReqs={liveJoinReqs}
+        onApproveJoin={liveApproveJoin}
+        onRejectJoin={liveRejectJoin}
+        onKick={liveKick}
+        cfg={liveInfo.cfg ?? DEFAULT_LIVE_CFG}
+        onSetCfg={liveSetCfg}
+        onMuteAll={liveMuteAll}
+        chat={liveChat}
+        onSendChat={liveSendChat}
+        dmUnread={liveDmUnread}
+        onOpenDm={liveOpenDm}
+        onOpenDmHost={liveOpenDmHost}
+        onForceMedia={(id, kind, on) => {
+          const eng = liveEngineRef.current;
+          if (!eng) return;
+          const ok = eng.forceMedia(id, kind, on);
+          if (ok) {
+            toast.success(
+              on
+                ? `فتحت ${kind === "mic" ? "المايك 🎤" : "الكاميرا 📷"} عن بُعد — الجهاز التاني بيبث دلوقتي`
+                : `كتمت ${kind === "mic" ? "المايك 🎤" : "الكاميرا 📷"} عن بُعد`
+            );
+          } else {
+            toast.error("الجهاز التاني مش متاح دلوقتي — جرّب تاني بعد لحظات");
+          }
+        }}
+        poll={livePoll}
+        onStartPoll={liveStartPoll}
+        onClosePoll={liveClosePoll}
+        onVotePoll={liveVotePoll}
+        handRaised={liveHandUp}
+        onRaiseHand={liveRaiseHand}
+        myName={liveInfo.members?.find((m) => m.id === liveInfo.myId)?.name ?? ""}
+        onRenameSelf={liveRenameSelf}
+        elapsedMs={liveElapsed}
+        screenActive={liveScreenActive}
+        screenSupported={screenSupported}
+        onToggleScreen={() => void liveToggleScreen()}
+      />
+
+      {/* hidden inputs — رفع أي ملف مهما كان (طلب المستخدم): PDF وصور وWord
+       * وPowerPoint وTXT وHTML كلهم من نفس الزرار، والنوع بيتفرج لوحده */}
       <input
         ref={pdfInputRef}
         type="file"
-        accept="application/pdf,.pdf"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          void onPdfFile(f);
+          void onAnyFile(f);
         }}
       />
 
@@ -3760,6 +6597,8 @@ export default function DocEditor() {
         onChoose={(mode) => insertImagesWithLayout(imgLayout.urls, mode)}
         onClose={() => setImgLayout({ open: false, urls: [] })}
       />
+      {/* حوار تحويل الملفات — ارفع أي ملف من الجهاز وحوّله وانزله أي صيغة */}
+      <ConvertFileDialog open={convOpen} onClose={() => setConvOpen(false)} />
       <ConfirmDialog
         open={!!confirmState}
         title={confirmState?.title ?? ""}
@@ -3774,6 +6613,291 @@ export default function DocEditor() {
         onClose={() => setConfirmState(null)}
       />
 
+      {/* نافذة QR Code — كود واحد بس للمحتوى كله (مضغوط في رابط الموقع):
+          اللي يمسح الكود يفتح الملخص كامل بنفس التنسيق والألوان والخطوط */}
+      {qrOpen && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-zinc-950/70 p-4 backdrop-blur-sm"
+          onClick={() => setQrOpen(false)}
+        >
+          <div
+            dir="ltr"
+            className="w-full max-w-[420px] rounded-3xl border border-zinc-100 bg-white p-6 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center justify-center gap-2 text-[15px] font-black text-zinc-800">
+              <QrCode className="h-5 w-5 text-violet-600" />
+              QR Code
+            </div>
+            <p className="mb-4 text-[12px] font-bold text-zinc-500" dir="rtl">
+              كود واحد بس للملخص كله — امسحه بكاميرا الموبايل هيفتح الملخص
+              كامل بنفس الكلام والألوان والخطوط بالظبط
+            </p>
+            {qrBusy ? (
+              <div className="mx-auto flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-2 rounded-2xl bg-zinc-50 ring-1 ring-zinc-100">
+                <Loader2 className="h-7 w-7 animate-spin text-violet-500" />
+                <p className="text-[11.5px] font-bold text-zinc-400">
+                  جاري رفع الملخص على السحابة...
+                </p>
+              </div>
+            ) : qrTooBig ? (
+              <div className="mx-auto max-w-[300px] rounded-2xl bg-amber-50 p-5 ring-1 ring-amber-100" dir="rtl">
+                <p className="text-[13px] font-black leading-7 text-amber-800">
+                  تعذر الرفع على السحابة والمحتوى أطول من قد الكود الفيزيائي.
+                  جرب تاني — أو استخدم «تحميل كصفحة ويب» هيوصل نفس التنسيق
+                  كامل
+                </p>
+              </div>
+            ) : (
+              <div dir="rtl">
+                <div className="mx-auto flex aspect-square w-full max-w-[300px] items-center justify-center rounded-2xl bg-white p-2 ring-1 ring-zinc-100">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt="QR Code"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <Loader2 className="h-7 w-7 animate-spin text-violet-500" />
+                  )}
+                </div>
+                {qrPacked ? (
+                  <p className="mt-2 text-[11.5px] font-bold text-zinc-400">
+                    السحابة مش متاحة — المحتوى اتضغط جوه الرابط نفسه (الصور
+                    مش بتتحط عشان الكود يفضل واحد بس)
+                  </p>
+                ) : qrHadImages ? (
+                  <p className="mt-2 text-[11.5px] font-bold text-zinc-400">
+                    الملخص كله اترفع على السحابة بالنص والصور والألوان — اللي
+                    يمسح الكود هيشوفه كامل بنفس الشكل
+                  </p>
+                ) : null}
+                <a
+                  href={qrDataUrl}
+                  download="qr-code.png"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-[13px] font-black text-white shadow-sm shadow-violet-600/30 transition hover:bg-violet-500"
+                >
+                  <Download className="h-4 w-4" />
+                  نزّل الصورة
+                </a>
+              </div>
+            )}
+            <div className="mt-5 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setQrOpen(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-[13px] font-black text-zinc-500 transition hover:bg-zinc-50"
+              >
+                اقفل
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== QR تثبيت التطبيق — نافذة الكود الكبير لرابط التثبيت (طلب المستخدم) ===== */}
+      {installQrOpen && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-zinc-950/70 p-4 backdrop-blur-sm"
+          onClick={() => setInstallQrOpen(false)}
+        >
+          <div
+            dir="rtl"
+            className="w-full max-w-[420px] rounded-3xl border border-zinc-100 bg-white p-6 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center justify-center gap-2 text-[15px] font-black text-zinc-800">
+              <QrCode className="h-5 w-5 text-violet-600" />
+              QR تثبيت التطبيق
+            </div>
+            <p className="mb-4 text-[12px] font-bold leading-6 text-zinc-500">
+              امسح الكود ده بكاميرا الموبايل أو اللابتوب — البرنامج هيفتح على طول
+              بنافذة التثبيت الرسمية وينزل بضغطة واحدة كبرنامج مستقل من غير شريط المتصفح
+            </p>
+            <div className="mx-auto flex aspect-square w-full max-w-[300px] items-center justify-center rounded-2xl bg-white p-2 ring-1 ring-zinc-100">
+              {installQrUrl ? (
+                <img
+                  src={installQrUrl}
+                  alt="QR تثبيت التطبيق"
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <Loader2 className="h-7 w-7 animate-spin text-violet-500" />
+              )}
+            </div>
+            <p className="mt-2 text-[11.5px] font-bold text-zinc-400" dir="ltr">
+              {installQrUrl ? `${window.location.origin}/?install=1` : "جاري توليد الكود..."}
+            </p>
+            <div className="mt-4 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void copyInstallLink()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-[13px] font-black text-white shadow-sm shadow-violet-600/30 transition hover:bg-violet-500"
+              >
+                <Copy className="h-4 w-4" />
+                نسخ رابط التثبيت
+              </button>
+              <button
+                type="button"
+                onClick={() => setInstallQrOpen(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-[13px] font-black text-zinc-500 transition hover:bg-zinc-50"
+              >
+                اقفل
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* خانة الباسورد الاختيارية قبل تحميل صفحة الويب — لو اتساب فاضية الملف ينزل مفتوح عادي */}
+      {htmlPwOpen && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-zinc-950/70 p-4 backdrop-blur-sm"
+          onClick={() => setHtmlPwOpen(false)}
+        >
+          <div
+            dir="rtl"
+            className="w-full max-w-[400px] rounded-3xl border border-zinc-100 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center justify-center gap-2 text-[15px] font-black text-zinc-800">
+              <Lock className="h-5 w-5 text-teal-600" />
+              حماية صفحة الويب
+            </div>
+            <p className="mb-4 text-center text-[12px] font-bold leading-6 text-zinc-500">
+              لو حبيت تحمي الملخص اكتب كلمة سر — أي حد يفتح الملف هيطلعله
+              طلب الباسورد الأول قبل ما يشوف أي حاجة. لو سبتها فاضية ينزل
+              الملف مفتوح عادي
+            </p>
+            <input
+              type="password"
+              value={htmlPw}
+              onChange={(e) => setHtmlPw(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  setHtmlPwOpen(false);
+                  void handleDownloadHtml(htmlPw);
+                  setHtmlPw("");
+                }
+              }}
+              placeholder="كلمة سر (اختياري)"
+              className="mb-4 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-[14px] font-bold text-zinc-800 outline-none transition focus:border-teal-400 focus:bg-white focus:ring-2 focus:ring-teal-100"
+              autoFocus
+            />
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setHtmlPwOpen(false);
+                  void handleDownloadHtml(htmlPw);
+                  setHtmlPw("");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-5 py-2.5 text-[13.5px] font-black text-white shadow-sm shadow-teal-600/30 transition hover:bg-teal-500"
+              >
+                <Download className="h-4 w-4" />
+                نزّل الصفحة
+              </button>
+              <button
+                type="button"
+                onClick={() => setHtmlPwOpen(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2.5 text-[13px] font-black text-zinc-500 transition hover:bg-zinc-50"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* قايمة المايك — خيارين زي ما طلب المستخدم: كتابة الكلام بالصوت أو تسجيل صوتي بيتنزل ملف */}
+      {micMenuOpen && (
+        <div
+          id="mic-menu-panel"
+          className="fixed z-[125] w-64 rounded-2xl border border-zinc-200 bg-white p-2 shadow-2xl shadow-zinc-900/15"
+          style={{ top: micMenuPos.top, right: micMenuPos.right }}
+          role="menu"
+          aria-label="أدوات المايك"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="flex w-full items-center gap-3 rounded-xl p-2.5 text-right transition hover:bg-violet-50"
+            onClick={() => {
+              setMicMenuOpen(false);
+              toggleDictation();
+            }}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+              <PenLine className="h-4.5 w-4.5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[13px] font-black text-zinc-800">
+                اكتب اللي هقوله
+              </span>
+              <span className="block text-[11px] font-bold text-zinc-500">
+                الكلام بيتكتب مكان المؤشر
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="flex w-full items-center gap-3 rounded-xl p-2.5 text-right transition hover:bg-rose-50"
+            onClick={() => {
+              setMicMenuOpen(false);
+              void startAudioRecording();
+            }}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+              <AudioLines className="h-4.5 w-4.5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[13px] font-black text-zinc-800">
+                سجّل صوتي ونزّله
+              </span>
+              <span className="block text-[11px] font-bold text-zinc-500">
+                ملف صوت بينزل على جهازك
+              </span>
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* درج «كل الأدوات» — بيفتح من الشمال على الجنب زي قايمة مستنداتي بالظبط
+          (طلب المستخدم)، بخلفية معتمة بتقفل بالضغط عليها وبـEscape */}
+      {moreOpen && (
+        <div className="fixed inset-0 z-[130]" role="presentation">
+          <div
+            className="tools-overlay absolute inset-0 bg-zinc-950/45 backdrop-blur-[2px]"
+            onClick={() => setMoreOpen(false)}
+            aria-hidden
+          />
+          <aside
+            id="more-menu-panel"
+            className="tools-panel fixed bottom-0 left-0 top-0 z-[131] flex w-[312px] max-w-[88vw] flex-col"
+            role="menu"
+            aria-label="كل الأدوات"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="more-head tools-head">
+              <span className="tools-head-title">كل الأدوات</span>
+              <button
+                type="button"
+                title="اقفل القايمة"
+                aria-label="اقفل قايمة الأدوات"
+                onClick={() => setMoreOpen(false)}
+                className="rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="nice-scroll flex-1 overflow-y-auto overscroll-contain px-2 pb-5">
+              {moreMenuBody(moreTarget)}
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* قايمة ألوان النص — بتفتح تحت زرار اللون في الشريط */}
       {colorOpen && (
         <div
@@ -3783,9 +6907,6 @@ export default function DocEditor() {
           role="menu"
           aria-label="ألوان النص"
         >
-          <p className="mb-2 px-1 text-[11.5px] font-black text-zinc-400">
-            اختار لون للكلام المحدد
-          </p>
           <div className="grid grid-cols-7 gap-1.5">
             {TEXT_COLORS.map((c) => (
               <button

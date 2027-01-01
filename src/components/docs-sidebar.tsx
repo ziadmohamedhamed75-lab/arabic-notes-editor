@@ -136,7 +136,7 @@ export default function DocsSidebar({
       </div>
 
       {/* لستة المستندات — مرتبة حسب تاريخ إضافتها */}
-      <div className="nice-scroll flex-1 overflow-y-auto px-2.5 pb-3">
+      <div className="sb-noscroll flex-1 overflow-y-auto px-2.5 pb-3">
         {docs.length === 0 ? (
           <p className="px-2 pt-6 text-center text-[12px] font-bold leading-relaxed text-zinc-400">
             مفيش مستندات محفوظة لسه — دوس «مستند جديد» وابدأ اكتب،
@@ -237,8 +237,9 @@ export default function DocsSidebar({
                     </span>
                   </span>
                 </button>
-                {/* زراير التعديل والمسح — بيظهروا لما الماوس يقف على المستند */}
-                <span className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded-full bg-white/95 p-0.5 opacity-0 shadow-sm transition group-hover:opacity-100">
+                {/* زراير التعديل والمسح — على الموبايل والتاتش ظاهرة دايمًا (الموبايل مافيهوش
+                 * hover فكانوا مش بيظهروا خالص — طلب المستخدم)، وعلى الديسكتوب ببيان مع الماوس */}
+                <span className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded-full bg-white/95 p-0.5 shadow-sm ring-1 ring-zinc-100 opacity-100 transition [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
                   <button
                     type="button"
                     title="عدل اسم المستند هنا في نفس المكان"
@@ -247,7 +248,7 @@ export default function DocsSidebar({
                       e.stopPropagation();
                       startRename(d);
                     }}
-                    className="rounded-full p-1 text-zinc-400 transition hover:bg-violet-50 hover:text-violet-700"
+                    className="rounded-full p-1.5 text-zinc-400 transition hover:bg-violet-50 hover:text-violet-700 active:scale-90"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -259,7 +260,7 @@ export default function DocsSidebar({
                       e.stopPropagation();
                       onDelete(d.id);
                     }}
-                    className="rounded-full p-1 text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
+                    className="rounded-full p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -311,7 +312,7 @@ export default function DocsSidebar({
                       title="رجّع المستند — بيرجع في القايمة بمحتواه كله"
                       aria-label="رجّع المستند من المحذوفات"
                       onClick={() => onRestoreDoc(t.id)}
-                      className="rounded-full bg-white p-1 text-zinc-400 shadow-sm transition hover:bg-emerald-50 hover:text-emerald-600"
+                      className="rounded-full bg-white p-1.5 text-zinc-400 shadow-sm transition hover:bg-emerald-50 hover:text-emerald-600 active:scale-90"
                     >
                       <Undo2 className="h-3.5 w-3.5" />
                     </button>
@@ -320,7 +321,7 @@ export default function DocsSidebar({
                       title="امسح نهائي — مش هيرجع بعد كده"
                       aria-label="امسح المستند نهائيًا"
                       onClick={() => onDeleteForever(t.id)}
-                      className="rounded-full bg-white p-1 text-zinc-400 shadow-sm transition hover:bg-red-50 hover:text-red-600"
+                      className="rounded-full bg-white p-1.5 text-zinc-400 shadow-sm transition hover:bg-red-50 hover:text-red-600 active:scale-90"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

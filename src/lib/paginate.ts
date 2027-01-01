@@ -22,7 +22,24 @@ import {
   escapeHtml,
   waitImgReady,
   fetchToDataUrl,
+  applyAutoDir,
+  isExportSignatureEnabled,
 } from "./doc-utils";
+
+/** بناء سطر التوقيع الشيك — بيظهر تحت في كل صفحة PDF (وبالتالي كل شريحة
+ * PowerPoint اللي بتصوّر الصفحات دي) وفي آخر الملف المتواصل،
+ * بشرط المفتاح مفعّل من الصفحة الرئيسية (طلب المستخدم) */
+export function buildSignatureEl(variant: "page" | "end"): HTMLElement {
+  const el = document.createElement("div");
+  el.className =
+    variant === "page" ? "pdf-signature" : "pdf-signature pdf-signature-end";
+  el.setAttribute("dir", "ltr");
+  el.innerHTML =
+    '<span>Created by</span> <b class="sig-name">Eng. Ziad Hamed</b>' +
+    '<span class="sig-sep">|</span>' +
+    '<span class="sig-org">DTU - Autotronics</span>';
+  return el;
+}
 
 /* ============ هندسة صفحة A4 (بكسل @96dpi) ============ */
 export const PAD_X = 58; // نفس البادنج بتاع .doc-content
@@ -407,7 +424,7 @@ function buildBand(title: string, now: Date): HTMLElement {
   band.innerHTML = [
     '<div class="dh-box">',
     t
-      ? `<span class="dh-title-display">${escapeHtml(t)}</span><span class="dh-dot" aria-hidden="true"></span>`
+      ? `<span class="dh-title-display" dir="auto">${escapeHtml(t)}</span><span class="dh-dot" aria-hidden="true"></span>`
       : "",
     `<span class="dh-date">${escapeHtml(formatDayName(now))}، ${escapeHtml(formatFullDate(now))}</span>`,
     '<span class="dh-dot" aria-hidden="true"></span>',
@@ -443,6 +460,9 @@ function buildUnits(contentEl: HTMLElement): Unit[] {
     // المستخدم طلب «شيل الكلام الشفاف اللي في الصورة» — والملف النهائي فيه
     // رقم الصفحة مكتوب في الفوتر تحت أصلاً فالشارة حاجة زايدة على الصورة
     c.querySelectorAll(".pdf-num").forEach((x) => x.remove());
+    // فواصل شرايح وضع العرض أداة تحرير بس — ممنوع تظهر في PDF أو أي تنزيل
+    // (طلب المستخدم: «تختفي تماماً عند الطباعة أو التحميل كـ PDF»)
+    c.querySelectorAll("hr.slide-break").forEach((x) => x.remove());
     return c;
   };
 
@@ -467,17 +487,58 @@ function buildUnits(contentEl: HTMLElement): Unit[] {
   const isEmptyish = (el: HTMLElement): boolean =>
     !el.querySelector("img, .math-rendered") && (el.textContent ?? "").trim() === "";
 
+  /* ---------- تجميع التدفق المكتوب على طول — أهم إصلاح لشكل الصفحات ----------
+   * الكتابة المباشرة بتحط النصوص والمعادلات المحوّلة كعناصر متجاورة على طول
+   * في المحرر (نص، معادلة، نص...) — ودي شكل فقرة واحدة سليمة عند المستخدم.
+   * القديم كان بيحط كل قطعة في div لوحدها فالمعادلة كانت بتنزل لوحدها في
+   * وسط الصفحة والكلام بيتقطع حواليها — لغبطة مشهورة في الـPDF والـPowerPoint.
+   * بنجمع التدفق المتصل في أسطر (نقسم عند الـBR) والمعادلة بتفضل جوه السطر
+   * زي ما بتظهر في المحرر بالمللي */
+  const isInlineFlowEl = (el: HTMLElement): boolean => {
+    if (el.tagName === "BR") return true;
+    if (el.tagName === "IMG") return false;
+    if (/^(P|DIV|H[1-6]|UL|OL|LI|TABLE|THEAD|TBODY|TFOOT|TR|TD|TH|BLOCKQUOTE|PRE|SECTION|ARTICLE|FIGURE|FIGCAPTION)$/.test(el.tagName)) return false;
+    if (
+      el.classList.contains("pdf-block") ||
+      el.classList.contains("img-row") ||
+      el.classList.contains("img-block")
+    ) {
+      return false;
+    }
+    return true;
+  };
+  let flowLine: HTMLElement | null = null;
+  const flushFlowLine = () => {
+    if (!flowLine) return;
+    /* سطر فيه نص حقيقي أو معادلة أو صورة — بنضيفه. السطر الفاضي (BR لوحده)
+     * بيتشال زي القديم بالظبط */
+    if (!isEmptyish(flowLine)) units.push(mk(flowLine, null));
+    flowLine = null;
+  };
+
   for (const child of Array.from(contentEl.childNodes)) {
     if (child.nodeType === Node.TEXT_NODE) {
       const t = (child as Text).nodeValue ?? "";
       if (!t.trim()) continue;
-      const div = document.createElement("div");
-      div.textContent = t;
-      units.push(mk(div, null));
+      if (!flowLine) flowLine = document.createElement("div");
+      flowLine.appendChild(document.createTextNode(t));
       continue;
     }
     if (child.nodeType !== Node.ELEMENT_NODE) continue;
     const el = child as HTMLElement;
+
+    if (isInlineFlowEl(el)) {
+      if (el.tagName === "BR") {
+        /* نهاية سطر مكتوب — بنقفل السطر ونبدأ واحد جديد عشان التقسيم
+         * يبقى بين الأسطر مش يقطع فقرة عملاقة واحدة */
+        flushFlowLine();
+        continue;
+      }
+      if (!flowLine) flowLine = document.createElement("div");
+      flowLine.appendChild(cloneOf(el));
+      continue;
+    }
+    flushFlowLine();
 
     // بلوك صفحات الـ PDF المرفوع: صورة (أو صورتين) — وملاحظات الكتابة
     // بتفضل جوه كل صورة في نفس مكانها بالظبط (بدل المربع اللي كان تحت)
@@ -521,6 +582,7 @@ function buildUnits(contentEl: HTMLElement): Unit[] {
       units.push(mk(cloneOf(el), el));
     }
   }
+  flushFlowLine();
   return units;
 }
 
@@ -614,8 +676,15 @@ export function buildPdfPages(opts: {
   now: Date;
   /** عرض الورقة الحالي في المحرر — التقسيم بيتقاس على نفس العرض بالظبط */
   paperW?: number;
+  /** إظهار مربع العنوان والتاريخ في أول صفحة؟ — خيار المستخدم:
+   * لما بيبقى false المربع بيختفي من الملف خالص وأول صفحة بتاخد مساحته */
+  showHeader?: boolean;
 }): BuiltPages {
   const { contentEl, title, now } = opts;
+  const withHeader = opts.showHeader !== false;
+  // اتجاه الفقرات التلقائي قبل التقسيم — عشان المعاينة وصفحات الـ PDF
+  // تطلع بالأقواس والنقط مظبوطة زي المحرر بالظبط (النسخ بياخد dir معاه)
+  applyAutoDir(contentEl);
   if (opts.paperW) setPaperSize(opts.paperW);
   const st = getStage();
   st.replaceChildren();
@@ -627,13 +696,16 @@ export function buildPdfPages(opts: {
   const newPage = (): Cur => {
     const page = document.createElement("div");
     page.className = "pdf-page";
-    if (pages.length === 0) page.appendChild(buildBand(title, now));
+    if (pages.length === 0 && withHeader) page.appendChild(buildBand(title, now));
     const inner = document.createElement("div");
     inner.className = "pdf-page-inner";
     const content = document.createElement("div");
     content.className = "pdf-content";
     inner.appendChild(content);
     page.appendChild(inner);
+    /* سطر التوقيع الشيك تحت في كل صفحة — بييجي في منطقة البادنج السفلي
+     * المحجوزة فعمرك ما هيغطي على الكلام (طلب المستخدم للتوقيع في كل ملف) */
+    if (isExportSignatureEnabled()) page.appendChild(buildSignatureEl("page"));
     st.appendChild(page);
     pages.push(page);
     const avail = Math.max(140, content.clientHeight - SAFETY);
@@ -755,7 +827,7 @@ export function buildPdfPages(opts: {
   if (pages.length === 0) {
     const page = document.createElement("div");
     page.className = "pdf-page";
-    page.appendChild(buildBand(title, now));
+    if (withHeader) page.appendChild(buildBand(title, now));
     const inner = document.createElement("div");
     inner.className = "pdf-page-inner";
     inner.appendChild(Object.assign(document.createElement("div"), { className: "pdf-content" }));
@@ -767,6 +839,44 @@ export function buildPdfPages(opts: {
   /* ❌ فوتر «صفحة X من Y» اتشال خالص من الملف النهائي — المستخدم طلب
    * صراحةً «شيل الشريط اللي فيه الصفحة والأرقام» — الملف بيطلع نضيف
    * من غير أي أرقام صفحات ولا شرايط تحت */
+
+  /* ✅ صور «الزقّة للحافة» (float + هامش سالب) — جوه صفحات الـPDF مكانهاش:
+   * .pdf-content flex column والفليكس بيتجاهل الـfloat أصلًا، والهامش السالب
+   * بتاع اللزق في حافة الورقة هيتقص بـ overflow:hidden فالصورة هتبان مقطوعة.
+   * فبنرجّع أي عنصر متلفّ أو لازق لهامش سالب لشكله العادي عند حافة المحتوى —
+   * نفس شكل المحاذاة المعتاد، الصفحة تطلع سليمة 100% من غير أي قص.
+   * (اللفّ والزقّة بيشتغلوا زي ما هم في المحرر وفي الـPDF المتواصل) */
+  for (const p of pages) {
+    const c = p.querySelector<HTMLElement>(".pdf-content");
+    if (!c) continue;
+    for (const el of Array.from(
+      c.querySelectorAll<HTMLElement>(
+        '[style*="float"], [style*="margin-left"], [style*="margin-right"]'
+      )
+    )) {
+      const fl = el.style.float;
+      if (fl && fl !== "none") {
+        el.style.float = "";
+        el.style.marginLeft = "";
+        el.style.marginRight = "";
+        /* بنحافظ على جهة المحاذاة اللي المستخدم اختارها: صورة الشمال تفضل
+         * على الشمال وصورة اليمين تفضل على اليمين — عند حافة المحتوى */
+        const im = el.tagName === "IMG" ? el : el.querySelector("img");
+        if (im) {
+          if (fl === "left") {
+            im.style.marginLeft = "0px";
+            im.style.marginRight = "auto";
+          } else if (fl === "right") {
+            im.style.marginRight = "0px";
+            im.style.marginLeft = "auto";
+          }
+        }
+      }
+      if ((parseFloat(el.style.marginLeft) || 0) < 0) el.style.marginLeft = "0px";
+      if ((parseFloat(el.style.marginRight) || 0) < 0) el.style.marginRight = "0px";
+    }
+  }
+
   const total = pages.length;
 
   return { pages, breaks, total };
@@ -985,6 +1095,48 @@ function restoreImages(swaps: [HTMLImageElement, HTMLCanvasElement][]): void {
       if (cv.isConnected) cv.replaceWith(im);
     } catch {
       /* ignore */
+    }
+  }
+}
+
+/** ✅ تحويل كل معادلة KaTeX في الصفحة لصورة PNG قبل التصوير —
+ * المعادلات جوه نسخة html2canvas بتطلع فاضية (الفراغ اللي كان بيطلع مكانها
+ * في الـPDF والـPowerPoint — «الكلام بيتلغط وفيه حفر»): خطوط KaTeX وحسابات
+ * الأسس الداخلية (spans بـ position:absolute) ما بتترندرش صح في النسخة.
+ * المعادلة بتتصور لوحدها (نفس طريقة تصدير Word المثبتة) وبتتبدل بـimg
+ * بنفس المقاس والمحاذاة — فالمعادلة بتطلع في الملف المنزل زي المحرر بالمللي. */
+async function rasterizeMathInPage(
+  page: HTMLElement,
+  html2canvas: (el: HTMLElement, opts?: object) => Promise<HTMLCanvasElement>
+): Promise<void> {
+  const els = Array.from(
+    page.querySelectorAll<HTMLElement>(".math-rendered")
+  );
+  for (const el of els) {
+    try {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      const scale = Math.min(4, Math.max(2, 900 / Math.max(8, r.width)));
+      const cv = await html2canvas(el, {
+        scale,
+        backgroundColor: null as unknown as string,
+        logging: false,
+        useCORS: true,
+      });
+      if (!cv.width || !cv.height) continue;
+      const st = window.getComputedStyle(el);
+      const img = document.createElement("img");
+      img.src = cv.toDataURL("image/png");
+      img.alt = "معادلة";
+      img.style.cssText = `display:inline-block;width:${Math.max(1, Math.round(r.width))}px;height:${Math.max(1, Math.round(r.height))}px;vertical-align:${st.verticalAlign === "baseline" ? "baseline" : st.verticalAlign};margin:0;border:0;padding:0;max-width:none;`;
+      el.replaceWith(img);
+    } catch (err) {
+      /* أي معادلة تفشل نسيبها زي ما هي — بس بنسجل السبب عشان نعرف نصلحه */
+      console.error(
+        "[math-raster] failed on equation:",
+        (el.getAttribute("data-latex") ?? "").slice(0, 30),
+        err instanceof Error ? `${err.name}: ${err.message.slice(0, 90)}` : err
+      );
     }
   }
 }
@@ -1210,6 +1362,8 @@ export async function exportPagesToPdf(
       // فمفيش أي متصفح يقدر يضيع صورة تاني.
       const swaps = await rasterizeImagesInPage(pages[i]!);
       allSwaps[i] = swaps;
+      /* المعادلات تتوّل لصور قبل التصوير — مفيش حفر مكانها في الملف */
+      await rasterizeMathInPage(pages[i]!, html2canvas);
 
       // دقة كل صفحة على حدة: صفحة فيها صور = دقة أعلى للصورة الواضحة
       // ✅ رفعنا الدقة كلها درجة — حدة أعلى للنص العربي والصور في الملف
@@ -1423,6 +1577,9 @@ export async function exportContinuousPdf(
   const mover = document.createElement("div");
   mover.style.cssText = `width:${W}px;background:#ffffff;`;
   const clone = contentEl.cloneNode(true) as HTMLElement;
+  // اتجاه الفقرات التلقائي على النسخة كمان — أمان إضافي: لو المحرر ما اتحطش عليه
+  // dir لسه (كتابة جديدة قبل المزامنة)، ملف المتواصل يطلع سليم برضه
+  applyAutoDir(clone);
   // ✅ تنظيف النسخة زي ما بتتم في تقسيم الصفحات بالظبط — من غير خصائص التحرير
   // ولا بليسهولدر الملاحظات الفاضي ولا شارات الأرقام القديمة ولا زرار المسح
   clone.querySelectorAll("[contenteditable]").forEach((n) =>
@@ -1448,6 +1605,14 @@ export async function exportContinuousPdf(
     )
       n.remove();
   });
+  /* ✅ هوامش جانبية شيك في الملف المتواصل — الكلام مش لازق في حافة الورقة
+   * زي ما المستخدم طلب «سيب مسافه شويه» (المحرر بيفضل 3px زي ما هو عشان
+   * الكتابة من أول السطر — الملف بس اللي بياخد هوامش حقيقية) */
+  clone.style.paddingLeft = "44px";
+  clone.style.paddingRight = "44px";
+  /* ✅ سطر التوقيع الشيك في آخر الملف المتواصل — بيظهر لو المفتاح
+   * مفعّل من الصفحة الرئيسية (طلب المستخدم: التوقيع تحت في أي ملف بينزل) */
+  if (isExportSignatureEnabled()) clone.appendChild(buildSignatureEl("end"));
   mover.appendChild(clone);
   stage.appendChild(mover);
   document.body.appendChild(stage);
@@ -1686,4 +1851,158 @@ export async function exportContinuousPdf(
   } finally {
     stage.remove();
   }
+}
+
+/* ============ لقطات صفحات JPEG — مدخل ملف الـ PowerPoint ============ */
+
+/** لقطة صفحة واحدة جاهزة للشرائح */
+export interface PptxPageShot {
+  jpeg: Blob;
+  wPx: number;
+  hPx: number;
+}
+
+/** بتصوّر صفحات جاهزة (من buildPdfPages) لقطات JPEG واحدة واحدة.
+ * بنفس النمط المضمون في تنزيل الـPDF بالظبط: الصفحة بتترفع لنافذة ثابتة
+ * عند (0,0)، بتتصور، وترجع لمكانها فورًا — والصور جواها بتترسم كانفاس
+ * قبل اللقطة عشان مفيش صورة تضيع.
+ * ده مدخل ملف الـ PowerPoint: كل صفحة بتبقى صورة كاملة = شريحة سليمة 100% —
+ * المعادلات (KaTeX) والخطوط والاتجاهات بتتصدّر زي ما هي بالظبط، ومفيش
+ * نص خام مكسر ولا كلام بيعدّي حدود الشريحة زي طريقة النص القديمة.
+ * بترجع عدد اللقطات الناجحة. */
+export async function snapshotPagesToJpegs(
+  pages: HTMLElement[],
+  onPage: (shot: PptxPageShot) => void,
+  onProgress?: (done: number, total: number) => void
+): Promise<number> {
+  const { default: html2canvas } = await import("html2canvas-pro");
+  /* الصفحات اللي فيها صور أو معادلات بتاخد دقة أعلى — زي تنزيل الـPDF */
+  const pageHasVisual = (p: HTMLElement) =>
+    !!p.querySelector(
+      ".pdf-img-wrap img, .img-row img, .img-block img, canvas, .math-rendered"
+    );
+
+  await document.fonts.ready;
+  await ensureExportFonts(pages);
+  const allImgs = Array.from(
+    new Set(pages.flatMap((p) => Array.from(p.querySelectorAll("img"))))
+  );
+  await Promise.all(allImgs.map((im) => waitImgReady(im, 10000)));
+
+  let ok = 0;
+  for (let i = 0; i < pages.length; i += 1) {
+    const pageEl = pages[i]!;
+    const swaps = await rasterizeImagesInPage(pageEl);
+    /* المعادلات تتوّل لصور قبل التصوير — مفيش حفر مكانها في الشرايح */
+    await rasterizeMathInPage(pageEl, html2canvas);
+    try {
+      const heavy = pageHasVisual(pageEl);
+      const scaleBase =
+        pages.length <= 20
+          ? heavy
+            ? 2.4
+            : 2.0
+          : pages.length <= 45
+            ? heavy
+              ? 2.1
+              : 1.7
+            : heavy
+              ? 1.7
+              : 1.45;
+      /* حد الكانفاس في المتصفح: أقصى بُعد 16384 بكسل ومساحة قصوى آمنة —
+       * الصفحات العملاقة (ملفات المتواصل اللي بتطلع آلاف البكسل) كانت
+       * بتطلب كانفاس أكبر من اللي المتصفح يقدر يرسمه فكانت التصوير بيفشل
+       * والـPowerPoint ميعرفش ينزل. بنصغّر مقياس التصوير عشان يقعد جوه الحد */
+      const MAX_DIM = 16384;
+      const MAX_AREA = 260_000_000;
+      const w0 = Math.max(1, pageEl.offsetWidth);
+      const h0 = Math.max(1, pageEl.offsetHeight);
+      const clampScale = (s: number) =>
+        Math.max(
+          0.2,
+          Math.min(
+            s,
+            MAX_DIM / w0,
+            MAX_DIM / h0,
+            Math.sqrt(MAX_AREA / (w0 * h0))
+          )
+        );
+      const scale = clampScale(scaleBase);
+      const opts = {
+        scale,
+        backgroundColor: "#ffffff" as const,
+        useCORS: true,
+        imageTimeout: 4000,
+        logging: false,
+        onclone: exportOnclone,
+      };
+      /* النمط المضمون: نافذة ثابتة عند أصل الـviewport والقص من (0,0) دايمًا */
+      const stageParent = pageEl.parentElement;
+      const win = document.createElement("div");
+      win.style.cssText = `position:fixed;top:0;left:0;z-index:-1;pointer-events:none;overflow:hidden;width:${Math.ceil(pageEl.offsetWidth)}px;height:${Math.ceil(pageEl.offsetHeight)}px;background:#ffffff;`;
+      win.appendChild(pageEl);
+      document.body.appendChild(win);
+      const geoOpts = {
+        x: 0,
+        y: 0,
+        width: Math.ceil(pageEl.offsetWidth),
+        height: Math.ceil(pageEl.offsetHeight),
+        windowWidth: window.innerWidth,
+        windowHeight: window.innerHeight,
+        scrollX: 0,
+        scrollY: 0,
+      };
+      let canvas: HTMLCanvasElement;
+      /* سلّم محاولات: مقياس عادي → 1.6 → 1.0 — الصفحة مبتتفقدش أبدًا،
+       * ولو الجهاز ضعيف أو الكانفاس فشل بنرجّع بمقياس أقل ونكمل */
+      const ladder = [scale, clampScale(1.6), 1];
+      try {
+        let shotErr: unknown = null;
+        canvas = document.createElement("canvas");
+        for (const s of ladder) {
+          try {
+            canvas = await html2canvas(win, {
+              ...opts,
+              scale: s,
+              ...geoOpts,
+            });
+            shotErr = null;
+            break;
+          } catch (err) {
+            shotErr = err;
+            await new Promise((r) => setTimeout(r, 80));
+          }
+        }
+        if (shotErr) throw shotErr;
+        canvas = snapshotCanvas(canvas);
+      } finally {
+        if (stageParent) stageParent.appendChild(pageEl);
+        win.remove();
+        restoreImages(swaps);
+        for (const [, cv] of swaps) {
+          cv.width = 0;
+          cv.height = 0;
+        }
+      }
+      const blob = await new Promise<Blob | null>((res) =>
+        canvas.toBlob(res, "image/jpeg", 0.94)
+      );
+      if (blob) {
+        onPage({
+          jpeg: blob,
+          wPx: pageEl.offsetWidth,
+          hPx: pageEl.offsetHeight,
+        });
+        ok += 1;
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch (err) {
+      console.error("[pptx] صفحة فشلت في التصوير:", err);
+      /* صفحة واحدة فشلت — منكسرش الباقي */
+    }
+    onProgress?.(i + 1, pages.length);
+    await breathe();
+  }
+  return ok;
 }

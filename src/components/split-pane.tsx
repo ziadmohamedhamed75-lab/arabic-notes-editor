@@ -12,6 +12,8 @@ import { FileText, Plus, X } from "lucide-react";
 import {
   beautifyDocumentFonts,
   convertEquationsInRoot,
+  ensureKatex,
+  upgradePendingMath,
   ensureTrailingParagraph,
   getDocFull,
   hardenImageShells,
@@ -25,6 +27,10 @@ import {
   startImageDragSession,
   migrateImageNotesToParagraphs,
   attachEmptyParagraphCaretFix,
+  applyAutoDir,
+  resetDirsForParagraphSplit,
+  applyFontSizeInContent,
+  applyFontSizeToAllContent,
   type StoredDoc,
 } from "@/lib/doc-utils";
 
@@ -50,6 +56,8 @@ export interface SplitPaneHandle {
   clearAll: () => void;
   /** تلوين الكلام المحدد في النص التاني */
   applyColor: (hex: string) => void;
+  /** تكبير/تصغير الكلام المحدد في النص التاني — شريط حجم الخط */
+  applyFontSize: (px: number, first: boolean) => boolean;
   /** إدراج HTML جاهز (صفحات PDF المرفوعة) في النص التاني — بتاريخ وحفظ مستقلين */
   insertHtml: (html: string) => void;
   /** رجوع/تقدم — تاريخ مستقل للمستند التاني */
@@ -191,6 +199,8 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
       stripLegacyCleanViewClasses(el);
       // بقايا المربعات القديمة (تحت الصور أو على الصورة) بتتحول لفقرة كتابة عادية تحت الصورة
       const migrated = migrateImageNotesToParagraphs(el);
+      // بقايا «فاصل شريحة» من وضع العرض القديم اللي اتشال — بننضفها هنا كمان
+      el.querySelectorAll("hr.slide-break").forEach((n) => n.remove());
       titleRef.current = d.title;
       setPaneTitle(d.title);
       hardenImageShells(el);
@@ -284,6 +294,28 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
     return () => document.removeEventListener("selectionchange", onSel);
   }, []);
 
+  // ---------- اتجاه الفقرات التلقائي (Bidi) في النص التاني ----------
+  // نفس آلية المحرر الرئيسي: أي لصق/كتابة/تراجع بيظبط dir="auto" للفقرات
+  // عشان الأقواس والنقط الإنجليزي ما تتقلبش، والعربي يفضل زي ما هو
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const obs = new MutationObserver(() => {
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        t = null;
+        applyAutoDir(el);
+      }, 220);
+    });
+    obs.observe(el, { childList: true, subtree: true, characterData: true });
+    applyAutoDir(el);
+    return () => {
+      obs.disconnect();
+      if (t) clearTimeout(t);
+    };
+  }, []);
+
   /* لو الاسم اتغير من القايمة الجانبية — حدث بيوصلك هنا وتحدّث في السطر،
    * عشان الحفظ من البانل ما يرجعش الاسم القديم على التغيير الجديد */
   useEffect(() => {
@@ -340,7 +372,7 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
       offCaretFix();
       el.removeEventListener("pointerdown", onDown);
     };
-  }, [viewState]);
+  }, [viewState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onTitleChange = (v: string) => {
     setPaneTitle(v);
@@ -349,7 +381,12 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
     onEdited?.();
   };
 
-  const onInput = () => {
+  const onInput = (e?: React.FormEvent<HTMLDivElement>) => {
+    /* نفس المحرر الرئيسي: Enter بيقسّم الفقرة وبيورّث قفل الاتجاه — بنفكه فورًا */
+    const el = contentRef.current;
+    if (el && (e?.nativeEvent as InputEvent | undefined)?.inputType === "insertParagraph") {
+      resetDirsForParagraphSplit(el);
+    }
     schedRef.current?.();
     onEdited?.();
     // خطوة تاريخ واحدة لكل نبضة كتابة — نفس منطق المحرر الرئيسي
@@ -391,6 +428,15 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
         settleHist();
         schedRef.current?.();
         onEdited?.();
+        // معادلات كاتكس المؤجلة (لو كانت المكتبة لسه بتتحمل) بتاخد شكلها بعد اللصق
+        void ensureKatex()
+          .then(() => {
+            if (contentRef.current && upgradePendingMath(contentRef.current) > 0) {
+              schedRef.current?.();
+              onEdited?.();
+            }
+          })
+          .catch(() => {});
         return;
       }
     }
@@ -475,16 +521,24 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
   const convertEquations = () => {
     const el = needReady();
     if (!el) return;
-    pushHist();
-    const n = convertEquationsInRoot(el, true);
-    settleHist();
-    schedRef.current?.();
-    onEdited?.();
-    if (n > 0) {
-      toast.success(`حولت ${n} ${n === 1 ? "معادلة" : "معادلات"} في النص التاني لشكلها الطبيعي`);
-    } else {
-      toast.info("مفيش معادلات في النص التاني — اكتب زي x^2 وبعدين دوس الزرار");
-    }
+    // بنستنى كاتكس يخلص تحميله الأول (أجزاء ثانية عادة) — التحويل يطلع
+    // بالشكل الحقيقي من أول مرة من غير معادلات مؤجلة
+    void ensureKatex()
+      .then(() => {
+        const cur = contentRef.current;
+        if (!cur) return;
+        pushHist();
+        const n = convertEquationsInRoot(cur, true);
+        settleHist();
+        schedRef.current?.();
+        onEdited?.();
+        if (n > 0) {
+          toast.success(`حولت ${n} ${n === 1 ? "معادلة" : "معادلات"} في النص التاني لشكلها الطبيعي`);
+        } else {
+          toast.info("مفيش معادلات في النص التاني — اكتب زي x^2 وبعدين دوس الزرار");
+        }
+      })
+      .catch(() => {});
   };
 
   const clearAll = () => {
@@ -520,6 +574,52 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
     toast.success(
       hex === "#1a1a1a" ? "رجّعت لون الكلام زي ما كان ✅" : "لوّنت الكلام في النص التاني ✅"
     );
+  };
+
+  /** شريط حجم الخط على النص التاني — نفس منطق الرئيسي بالظبط:
+   * فيه تحديد = الحجم على التحده بس، ومفيش تحديد = كل الكلام في الورقة (طلب المستخدم)،
+   * والسحب الواحد كله خطوة رجوع واحدة (pushHist بس مع أول خطوة) */
+  const applyFontSize = (px: number, first: boolean): boolean => {
+    const el = needReady();
+    if (!el) return false;
+    let range: Range | null = null;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed && el.contains(sel.anchorNode)) {
+      range = sel.getRangeAt(0);
+    } else {
+      const r = sRangeRef.current;
+      if (r && !r.collapsed && el.contains(r.startContainer)) range = r.cloneRange();
+    }
+    /* مفيش تحديد؟ يبقى يكبر ويصغر كل الكلام المكتوب في الورقة دي برضه (طلب المستخدم) */
+    if (!range) {
+      const hasText = (el.textContent ?? "").trim().length > 0;
+      if (!hasText) return false;
+      if (first) pushHist();
+      const touched = applyFontSizeToAllContent(el, px);
+      settleHist();
+      schedRef.current?.();
+      onEdited?.();
+      return touched.length > 0;
+    }
+    if (first) pushHist();
+    const touched = applyFontSizeInContent(el, range, px);
+    if (touched.length) {
+      try {
+        const nr = document.createRange();
+        nr.setStartBefore(touched[0]!);
+        nr.setEndAfter(touched[touched.length - 1]!);
+        sRangeRef.current = nr.cloneRange();
+        const s2 = window.getSelection();
+        s2?.removeAllRanges();
+        s2?.addRange(nr);
+      } catch {
+        /* ignore */
+      }
+    }
+    settleHist();
+    schedRef.current?.();
+    onEdited?.();
+    return true;
   };
 
   /** إدراج HTML جاهز (صفحات PDF المرفوعة من الشريط) في النص التاني —
@@ -578,6 +678,7 @@ const SplitPane = forwardRef<SplitPaneHandle, SplitPaneProps>(function SplitPane
     convertEquations,
     clearAll,
     applyColor,
+    applyFontSize,
     insertHtml: insertHtmlPane,
     undo,
     redo,

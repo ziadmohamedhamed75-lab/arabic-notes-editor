@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>معاينة إضافة كروم — تبويبات كروم للمحرر</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --amber:#d97706; --amber2:#f59e0b; --amber-soft:#fef3e2;
+    --violet:#7c3aed; --violet2:#8b5cf6;
+    --cream:#f6f1e7; --ink:#1f2937; --muted:#8a8375; --line:#e7e0d2;
+    --green:#16a34a; --red:#dc2626;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{height:100%}
+  body{
+    font-family:'Cairo', Tahoma, sans-serif; color:var(--ink);
+    background:
+      radial-gradient(1200px 500px at 90% -10%, #fdf6e8 0%, transparent 60%),
+      radial-gradient(900px 400px at 5% 110%, #f2ead9 0%, transparent 55%),
+      var(--cream);
+    min-height:100vh;
+  }
+  .wrap{max-width:1400px; margin:0 auto; padding:22px 18px 40px}
+
+  /* ===== الهيدر ===== */
+  .hero{display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:6px}
+  .hero h1{font-size:22px; font-weight:800}
+  .badge{background:var(--amber-soft); color:var(--amber); border:1px solid #f3ddb5;
+    font-size:12px; font-weight:700; padding:5px 12px; border-radius:999px}
+  .badge.green{background:#eaf7ee; color:var(--green); border-color:#cdeedd}
+  .sub{color:var(--muted); font-size:13.5px; margin-bottom:20px; max-width:900px; line-height:1.9}
+  .sub b{color:var(--ink)}
+
+  /* ===== المسرح: نافذتين جنب بعض ===== */
+  .stage{display:grid; grid-template-columns:1fr 1fr; gap:22px; align-items:start}
+  @media (max-width:1080px){ .stage{grid-template-columns:1fr} }
+  .label{display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; margin-bottom:9px}
+  .label .dot{width:9px; height:9px; border-radius:50%}
+  .label small{color:var(--muted); font-weight:600; font-size:11.5px}
+
+  /* ===== نافذة كروم التجريبية ===== */
+  .chrome{border-radius:14px; overflow:hidden; border:1px solid #d8d2c4;
+    box-shadow:0 10px 30px rgba(60,45,20,.10), 0 2px 6px rgba(60,45,20,.06); background:#fff}
+  .strip{background:#dee1e6; padding:9px 10px 0; display:flex; align-items:flex-end; gap:5px; overflow-x:auto}
+  .ctab{background:#cdd2d8; border-radius:10px 10px 0 0; padding:7px 10px 7px 8px; width:185px; min-width:150px;
+    display:flex; align-items:center; gap:8px; cursor:pointer; flex:0 0 auto; transition:background .15s}
+  .ctab:hover{background:#d8dce1}
+  .ctab.active{background:#fff; box-shadow:0 -1px 4px rgba(0,0,0,.08)}
+  .fav{width:18px; height:18px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:10px; font-weight:800; color:#fff; flex:0 0 auto}
+  .ctab .ttl{flex:1; font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#3c4043}
+  .ctab .x{width:17px; height:17px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:11px; color:#5f6368; flex:0 0 auto}
+  .ctab .x:hover{background:#c4c9cf}
+  .ctab.active .x:hover{background:#e8eaed}
+  .newtab{width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:16px; color:#3c4043; cursor:pointer; margin-bottom:4px; flex:0 0 auto}
+  .newtab:hover{background:#c8cdd3}
+  .chromebar{background:#fff; padding:8px 12px; display:flex; align-items:center; gap:10px; border-bottom:1px solid #ececec}
+  .navbtn{width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    color:#5f6368; font-size:14px; cursor:default}
+  .addr{flex:1; background:#f1f3f4; border-radius:999px; padding:7px 14px; font-size:12.5px; color:#202124;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:ltr; text-align:left}
+  .extbtn{width:34px; height:34px; border-radius:50%; border:1px solid #e3e6e8; background:#fff; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; font-size:17px; position:relative; transition:all .15s}
+  .extbtn:hover{background:#fdf2df; border-color:#f0cf9a; transform:translateY(-1px)}
+  .extbtn .cnt{position:absolute; top:-5px; left:-5px; background:var(--amber); color:#fff; font-size:10px;
+    font-weight:800; min-width:17px; height:17px; border-radius:999px; display:flex; align-items:center;
+    justify-content:center; padding:0 4px}
+  .cpage{height:290px; background:#fff; position:relative; overflow:hidden}
+  .site-hero{height:120px; display:flex; align-items:center; gap:14px; padding:0 26px; color:#fff}
+  .site-hero .big{width:52px; height:52px; border-radius:14px; background:rgba(255,255,255,.25);
+    display:flex; align-items:center; justify-content:center; font-size:26px}
+  .site-hero h3{font-size:19px; font-weight:800}
+  .site-hero p{font-size:12.5px; opacity:.85}
+  .skel{padding:18px 26px}
+  .skel i{display:block; height:11px; border-radius:6px; background:#eef0f2; margin-bottom:11px}
+  .skel i:nth-child(1){width:70%} .skel i:nth-child(2){width:92%} .skel i:nth-child(3){width:85%}
+  .skel i:nth-child(4){width:60%} .skel i:nth-child(5){width:88%} .skel i:nth-child(6){width:40%}
+  .vid{height:170px; background:#111; display:flex; align-items:center; justify-content:center}
+  .play{width:64px; height:44px; background:#f00; border-radius:10px; display:flex; align-items:center;
+    justify-content:center; cursor:pointer}
+  .play::after{content:''; border-left:16px solid #fff; border-top:9px solid transparent; border-bottom:9px solid transparent}
+
+  /* منيو تبويب جديد */
+  .menu{position:absolute; z-index:50; background:#fff; border:1px solid #e2e2e2; border-radius:12px;
+    box-shadow:0 12px 34px rgba(0,0,0,.18); padding:8px; width:270px; display:none}
+  .menu.open{display:block}
+  .mi{display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:9px; cursor:pointer; font-size:13px; font-weight:600}
+  .mi:hover{background:#f6f2ea}
+  .mi .fav{width:22px; height:22px; font-size:11px}
+  .mi .warn{margin-inline-start:auto; font-size:10px; color:var(--amber); font-weight:700}
+  .mi .ok{margin-inline-start:auto; font-size:10px; color:var(--green); font-weight:700}
+  .custom{display:flex; gap:6px; padding:8px 6px 4px; border-top:1px dashed #e5e0d4; margin-top:6px}
+  .custom input{flex:1; border:1px solid #ddd; border-radius:8px; padding:7px 10px; font-size:12px;
+    font-family:inherit; direction:ltr; text-align:left}
+  .custom button{background:var(--amber); color:#fff; border:0; border-radius:8px; padding:0 14px;
+    font-family:inherit; font-weight:700; cursor:pointer}
+
+  /* ===== المحرر التجريبي ===== */
+  .editor{border-radius:14px; overflow:hidden; border:1px solid #d8d2c4; background:#fff;
+    box-shadow:0 10px 30px rgba(60,45,20,.10), 0 2px 6px rgba(60,45,20,.06)}
+  .etop{background:linear-gradient(180deg,#fdf8ee,#f8f1e2); border-bottom:1px solid var(--line);
+    padding:8px 12px; display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+  .etop .ttl{font-size:12.5px; font-weight:800; margin-inline-end:auto; color:#6b5b3e}
+  .tool{width:26px; height:26px; border-radius:7px; border:1px solid transparent; background:transparent;
+    display:flex; align-items:center; justify-content:center; font-size:12.5px; color:#57503f; cursor:pointer}
+  .tool:hover{background:#fff; border-color:#e6dcc4; color:var(--amber)}
+  .sep{width:1px; height:18px; background:#e2d8c2}
+  .splitwrap{padding:14px}
+  .splitbar{display:flex; align-items:center; gap:10px; margin-bottom:12px}
+  .splitbar .on{background:var(--violet); color:#fff; font-size:12px; font-weight:800;
+    padding:6px 14px; border-radius:999px}
+  .splitbar .hint{font-size:11.5px; color:var(--muted)}
+
+  .tabsbox{border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff}
+  .tabshead{padding:10px 14px; display:flex; align-items:center; gap:10px}
+  .tabshead .t{font-size:14px; font-weight:800}
+  .plus{width:26px; height:26px; border-radius:50%; background:var(--amber); color:#fff; border:0;
+    font-size:16px; font-weight:800; cursor:pointer; line-height:1}
+  .plus:hover{background:#b45309}
+  .live{margin-inline-start:auto; display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); font-weight:600}
+  .live .pulse{width:8px; height:8px; border-radius:50%; background:var(--green);
+    box-shadow:0 0 0 0 rgba(22,163,74,.5); animation:pulse 1.8s infinite}
+  @keyframes pulse{70%{box-shadow:0 0 0 7px rgba(22,163,74,0)} 100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+  .section{background:#faf7f0; border-top:1px solid var(--line); border-bottom:1px solid var(--line);
+    padding:8px 14px; display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:800; color:#4a4335}
+  .count{background:var(--amber-soft); color:var(--amber); font-size:11px; font-weight:800;
+    padding:2px 9px; border-radius:999px; border:1px solid #f3ddb5}
+  .rows{max-height:190px; overflow-y:auto}
+  .row{display:flex; align-items:center; gap:10px; padding:9px 14px; border-top:1px solid #f3efe6}
+  .row:first-child{border-top:0}
+  .row:hover{background:#fbf8f1}
+  .row .fav{width:22px; height:22px; font-size:11px}
+  .row .meta{flex:1; min-width:0}
+  .row .meta .ti{font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .row .meta .ho{font-size:10.5px; color:var(--muted); direction:ltr; text-align:left; display:block;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .obtn{border:0; background:var(--violet); color:#fff; font-family:inherit; font-size:11px; font-weight:700;
+    padding:6px 11px; border-radius:999px; cursor:pointer; flex:0 0 auto}
+  .obtn:hover{background:#6d28d9}
+  .obtn.ghost{background:#f1eafd; color:var(--violet)}
+  .obtn.ghost:hover{background:#e4d9fc}
+  .empty{padding:30px 20px; text-align:center; color:var(--muted)}
+  .empty .emo{font-size:34px; margin-bottom:8px}
+  .empty p{font-size:13px; font-weight:600; line-height:1.9}
+  .empty b{color:var(--amber)}
+
+  .panes{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:12px; direction:ltr}
+  @media (max-width:640px){ .panes{grid-template-columns:1fr} }
+  .pane{border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; direction:rtl}
+  .phead{background:#f3eee3; padding:6px 10px; display:flex; align-items:center; gap:8px}
+  .phead .pt{flex:1; font-size:11.5px; font-weight:800; color:#5d5340; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .pbtn{border:0; background:transparent; cursor:pointer; font-size:13px; color:#6b6150; padding:2px 6px; border-radius:6px}
+  .pbtn:hover{background:#e9e2d2}
+  .pbody{height:240px; background:#fff; position:relative}
+  .pbody iframe{width:100%; height:100%; border:0; display:block}
+  .blocked{height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; padding:22px; text-align:center; background:#fdfbf6}
+  .blocked .emo{font-size:30px}
+  .blocked p{font-size:12.5px; font-weight:600; color:#6b6150; line-height:1.9}
+  .blocked button{border:0; background:var(--violet); color:#fff; font-family:inherit; font-weight:700;
+    font-size:12px; padding:8px 16px; border-radius:999px; cursor:pointer}
+  .pane.emptypane .pbody{display:flex; align-items:center; justify-content:center; color:#c9c0ac; font-size:12px; font-weight:600}
+
+  /* ===== زراير التحكم والسجل ===== */
+  .controls{display:flex; flex-wrap:wrap; gap:10px; margin:22px 0 0}
+  .btn{border-radius:999px; font-family:inherit; font-weight:800; font-size:13px; padding:10px 20px; cursor:pointer;
+    border:1px solid transparent; transition:all .15s}
+  .btn.primary{background:var(--amber); color:#fff}
+  .btn.primary:hover{background:#b45309}
+  .btn.outline{background:#fff; border-color:#ddd3bd; color:#4a4335}
+  .btn.outline:hover{background:#fdf8ee}
+  .btn.danger{background:#fff; border-color:#f3c9c9; color:var(--red)}
+  .btn.danger:hover{background:#fdf1f1}
+
+  .logbox{margin-top:16px; border:1px solid var(--line); border-radius:12px; background:#fffafc; overflow:hidden}
+  .logbox summary{padding:10px 14px; font-size:13px; font-weight:800; cursor:pointer; color:#4a4335; list-style:none;
+    display:flex; align-items:center; gap:8px}
+  .logbox summary::before{content:'▾'; color:var(--amber)}
+  .logbox summary::-webkit-details-marker{display:none}
+  .logrows{max-height:170px; overflow-y:auto; padding:4px 14px 12px}
+  .logrow{display:flex; align-items:baseline; gap:8px; font-size:11.5px; padding:4px 0; color:#57503f;
+    border-top:1px dashed #efe9db}
+  .logrow:first-child{border-top:0}
+  .logrow .api{font-family:ui-monospace, Menlo, monospace; direction:ltr; unicode-bidi:embed; font-size:10.5px;
+    background:#f4efe4; color:#7a6b4f; padding:1px 7px; border-radius:6px; flex:0 0 auto}
+  .logrow .okc{color:var(--green); font-weight:700}
+
+  /* ===== الكروت السفلية ===== */
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; margin-top:24px}
+  .card{background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+  .card h4{font-size:14px; font-weight:800; margin-bottom:9px; display:flex; align-items:center; gap:8px}
+  .card ol,.card ul{padding-inline-start:20px; font-size:12.5px; color:#57503f; line-height:2.1}
+  .card p{font-size:12.5px; color:#57503f; line-height:2}
+  .card code{font-family:ui-monospace,monospace; direction:ltr; unicode-bidi:embed; background:#f4efe4;
+    padding:1px 7px; border-radius:6px; font-size:10.5px; color:#7a6b4f}
+
+  /* ===== التوست ===== */
+  .toast{position:fixed; bottom:18px; left:18px; z-index:99; background:#1f2937; color:#fff;
+    font-size:13px; font-weight:700; padding:11px 18px; border-radius:12px; box-shadow:0 10px 26px rgba(0,0,0,.25);
+    opacity:0; transform:translateY(12px); transition:all .25s; pointer-events:none; max-width:320px}
+  .toast.show{opacity:1; transform:translateY(0)}
+  .toast .g{color:#6ee7a8}
+
+  ::-webkit-scrollbar{width:9px; height:9px}
+  ::-webkit-scrollbar-thumb{background:#d8d0bd; border-radius:99px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <h1>معاينة إضافة كروم — «تبويبات كروم للمحرر»</h1>
+    <span class="badge">معاينة كاملة بدون تسطيب</span>
+    <span class="badge green" id="connBadge">جاري الاتصال بالسيرفر…</span>
+  </div>
+  <p class="sub">
+    دي تجربة حية للإضافة من غير ما تسطبها في كروم: <b>النافذة اليمين = جوجل كروم تجريبي</b> فيه تبويباتك
+    وأيقونة الإضافة 🧩، و<b>النافذة الشمال = محرر المستندات في وضع الانقسام</b> ومربّع «تبويبات المواقع».
+    فتّح وقفل وبدّل تبويبات في الكروم التجريبي — هتلاقيها بتوصل للمحرر لوحدها كل ثواني، بالظبط زي الإضافة الحقيقية.
+  </p>
+
+  <div class="stage">
+
+    <!-- ============ كروم التجريبي ============ -->
+    <div>
+      <div class="label"><span class="dot" style="background:#4285f4"></span> جوجل كروم <small>(تجريبي)</small></div>
+      <div class="chrome" id="chromeWin">
+        <div class="strip" id="strip"></div>
+        <div class="chromebar">
+          <div class="navbtn">›</div>
+          <div class="navbtn">‹</div>
+          <div class="navbtn">⟳</div>
+          <div class="addr" id="addr" dir="ltr"></div>
+          <button class="extbtn" id="extBtn" title="ابعت التبويبات للمحرر دلوقتي">
+            🧩<span class="cnt" id="extCnt">0</span>
+          </button>
+        </div>
+        <div class="cpage" id="cpage"></div>
+        <div class="menu" id="addMenu">
+          <div id="menuItems"></div>
+          <div class="custom">
+            <input id="customUrl" placeholder="https://..." dir="ltr" />
+            <button id="customGo">فتح</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ المحرر التجريبي ============ -->
+    <div>
+      <div class="label"><span class="dot" style="background:var(--violet)"></span> محرر المستندات <small>(وضع الانقسام)</small></div>
+      <div class="editor">
+        <div class="etop">
+          <span class="ttl">محرر المستندات</span>
+          <button class="tool"><b>B</b></button>
+          <button class="tool"><i>I</i></button>
+          <button class="tool"><u>U</u></button>
+          <span class="sep"></span>
+          <button class="tool">🎨</button>
+          <button class="tool">🖼️</button>
+          <button class="tool">📎</button>
+          <span class="sep"></span>
+          <button class="tool">≡</button>
+        </div>
+        <div class="splitwrap">
+          <div class="splitbar">
+            <span class="on">وضع الانقسام — شغال</span>
+            <span class="hint">ناحيتين لشاشة واحدة: المستند التاني جنب الأصلي</span>
+          </div>
+
+          <div class="tabsbox">
+            <div class="tabshead">
+              <span class="t">تبويبات المواقع</span>
+              <button class="plus" id="panelPlus" title="افتح رابط في ناحية الانقسام">+</button>
+              <span class="live"><span class="pulse"></span><span id="lastUpd">متصلة بخدمة التبويبات</span></span>
+            </div>
+            <div class="section">تبويبات كروم المفتوحة عندك دلوقتي <span class="count" id="srvCount">0</span></div>
+            <div class="rows" id="srvRows"></div>
+            <div class="empty" id="srvEmpty">
+              <div class="emo">🧩</div>
+              <p>لسه مفيش تبويبات واصلة — فتّح أو بدّل تبويبات في <b>كروم التجريبي</b>،<br/>أو دوس على أيقونة الإضافة 🧩 جنب شريط العنوان.</p>
+            </div>
+          </div>
+
+          <div class="panes">
+            <div class="pane emptypane" id="paneL">
+              <div class="phead"><span class="pt">الناحية الشمال</span>
+                <button class="pbtn pOpen" title="افتح في كروم" style="display:none">↗</button>
+                <button class="pbtn pClose" title="قفل الناحية" style="display:none">×</button>
+              </div>
+              <div class="pbody"><span class="ph">الناحية فاضية — اختار تبويب وضغط «الشمال»</span></div>
+            </div>
+            <div class="pane emptypane" id="paneR">
+              <div class="phead"><span class="pt">الناحية اليمين</span>
+                <button class="pbtn pOpen" title="افتح في كروم" style="display:none">↗</button>
+                <button class="pbtn pClose" title="قفل الناحية" style="display:none">×</button>
+              </div>
+              <div class="pbody"><span class="ph">الناحية فاضية — اختار تبويب وضغط «اليمين»</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ زراير تحكم ============ -->
+  <div class="controls">
+    <button class="btn primary" id="btnSend">🧩 ابعت التبويبات للمحرر دلوقتي (زي دوسة الأيقونة)</button>
+    <button class="btn outline" id="btnStartup">▶ محاكاة تشغيل كروم من الأول</button>
+    <button class="btn danger" id="btnClear">فضّي قايمة التبويبات</button>
+  </div>
+
+  <details class="logbox" open>
+    <summary>سجل أحداث الإضافة — شغلة إيه وامتى (زي chrome.tabs بالظبط)</summary>
+    <div class="logrows" id="logRows"></div>
+  </details>
+
+  <!-- ============ كروت شرح ============ -->
+  <div class="cards">
+    <div class="card">
+      <h4>📌 إزاي تشغّل الإضافة الحقيقية بعد المعاينة؟</h4>
+      <ol>
+        <li>نزّل الملف المضغوط <b>chrome-extension-tabs.zip</b> وفك ضغطه (الفولدر يفضل واقف لوحده).</li>
+        <li>في كروم اكتب <code>chrome://extensions</code> ودوس Enter.</li>
+        <li>شغّل «وضع المطور / Developer mode» من فوق.</li>
+        <li>دوس «تحميل إضافة غير مضغوطة / Load unpacked» واختار الفولدر.</li>
+        <li>خلاص — أيقونة 🧩 هتظهر جنب شريط العنوان، وكل تبويباتك هتوصل للمحرر لوحدها.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h4>⚠️ مواقع مش بتظهر جوه الناحية</h4>
+      <p>
+        بعض المواقع (زي جوجل وفيسبوك وCanva ساعات) بتمنع العرض جوه صفحات تانية بالحماية بتاعتهم —
+        لو الناحية ظهرت فاضية استخدم زرار <b>«افتح في كروم ↗»</b> اللي فوق في الناحية وهتفتح كاملة في تبويبها.
+        <b>يوتيوب بيشتغل كامل جوه الناحية بفيديو وصوت</b> — جربه في المعاينة دي بنفسك.
+      </p>
+    </div>
+    <div class="card">
+      <h4>🔗 لو رابط البرنامج اتغير</h4>
+      <p>
+        افتح ملف <code>background.js</code> جوه فولدر الإضافة وغيّر سطر <code>TARGET</code> بالرابط الجديد،
+        وبعدين من صفحة <code>chrome://extensions</code> دوس زرار التحديث ♻️ على الإضافة.
+        المعاينة دي بتبعت فعليًا لنفس خدمة التبويبات بتاعة البرنامج — يبقى اللي بتشوفه هنا هو اللي بيحصل فعلًا.
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   معاينة إضافة «تبويبات كروم للمحرر» — نفس منطق background.js بالظبط:
+   schedule() بتفضل الإرسال 500ms بعد آخر حاجة حصلت، وsendTabs() بتبعت
+   القايمة لـ /api/browser-tabs، والمحرر بيقراها كل ثواني ويوريك فيها.
+   ============================================================ */
+
+var SITES = [
+  { key:'youtube',  title:'يوتيوب — فيزياء: أول درس حركة',  url:'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+    fav:{bg:'#ff0000', t:'▶'}, hero:'فيزياء — الدرس الأول', sub:'youtube.com', frames:true,
+    bg:'linear-gradient(135deg,#ff3d3d,#b31111)', type:'video' },
+  { key:'canva',    title:'Canva — تصميم غلاف الملزمة',      url:'https://www.canva.com/',
+    fav:{bg:'#00c4cc', t:'C'}, hero:'Canva', sub:'canva.com', frames:false,
+    bg:'linear-gradient(135deg,#00c4cc,#7d2ae8)', type:'site' },
+  { key:'wiki',     title:'ويكيبيديا — كهرومغناطيسية',        url:'https://ar.wikipedia.org/wiki/كهرومغناطيسية',
+    fav:{bg:'#ffffff', t:'W', c:'#111', br:true}, hero:'ويكيبيديا', sub:'ar.wikipedia.org', frames:false,
+    bg:'linear-gradient(135deg,#54595d,#2b2f31)', type:'site' },
+  { key:'google',   title:'بحث جوجل — الدالة الخطية',        url:'https://www.google.com/search?q=الدالة+الخطية',
+    fav:{bg:'#ffffff', t:'G', c:'#4285f4', br:true}, hero:'بحث جوجل', sub:'google.com', frames:false,
+    bg:'linear-gradient(135deg,#4285f4,#1a5cd6)', type:'site' },
+  { key:'facebook', title:'فيسبوك — جروب المعلمين',           url:'https://www.facebook.com/',
+    fav:{bg:'#1877f2', t:'f'}, hero:'فيسبوك', sub:'facebook.com', frames:false,
+    bg:'linear-gradient(135deg,#1877f2,#0e4f9e)', type:'site' },
+  { key:'khan',     title:'خان أكاديمي — رياضيات',           url:'https://ar.khanacademy.org/',
+    fav:{bg:'#14bf96', t:'K'}, hero:'خان أكاديمي', sub:'ar.khanacademy.org', frames:false,
+    bg:'linear-gradient(135deg,#14bf96,#0e8f6f)', type:'site' }
+];
+
+var tabs = [
+  { id:'t1', title:SITES[0].title, url:SITES[0].url, active:true },
+  { id:'t2', title:SITES[1].title, url:SITES[1].url, active:false },
+  { id:'t3', title:SITES[2].title, url:SITES[2].url, active:false }
+];
+var tid = 100, timer = null, menuOpen = false;
+
+var $ = function(id){ return document.getElementById(id); };
+var strip=$('strip'), addr=$('addr'), cpage=$('cpage'), extCnt=$('extCnt');
+
+function host(u){ try{ return new URL(u).hostname.replace(/^www\./,''); }catch(e){ return u.slice(0,30); } }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function favOf(u){
+  for (var i=0;i<SITES.length;i++){ if (u.indexOf(host(SITES[i].url))!==-1 || host(u)===host(SITES[i].url)) return SITES[i].fav; }
+  return { bg:'#94a3b8', t:(host(u)[0]||'?').toUpperCase() };
+}
+function siteOf(u){
+  for (var i=0;i<SITES.length;i++){ if (host(u)===host(SITES[i].url)) return SITES[i]; }
+  return null;
+}
+
+/* ---------- كروم التجريبي ---------- */
+function renderChrome(){
+  strip.innerHTML = '';
+  tabs.forEach(function(t){
+    var f = favOf(t.url);
+    var el = document.createElement('div');
+    el.className = 'ctab' + (t.active ? ' active' : '');
+    el.innerHTML =
+      '<span class="fav" style="background:'+f.bg+'; color:'+(f.c||'#fff')+';'+(f.br?'border:1px solid #ddd;':'')+'">'+f.t+'</span>' +
+      '<span class="ttl">'+esc(t.title)+'</span>' +
+      '<span class="x" title="قفل التبويب">×</span>';
+    el.onclick = function(e){
+      if (e.target.className === 'x'){
+        tabs = tabs.filter(function(x){ return x.id !== t.id; });
+        if (t.active && tabs.length){ tabs[0].active = true; }
+        log('chrome.tabs.onRemoved','تبويب اتقفل: '+host(t.url));
+        renderChrome(); schedule();
+      } else {
+        tabs.forEach(function(x){ x.active = (x.id === t.id); });
+        log('chrome.tabs.onActivated','تحويل للتبويب: '+host(t.url));
+        renderChrome(); schedule();
+      }
+    };
+    strip.appendChild(el);
+  });
+  var nt = document.createElement('div');
+  nt.className = 'newtab'; nt.textContent = '+'; nt.title = 'تبويب جديد';
+  nt.onclick = function(e){ e.stopPropagation(); toggleMenu(); };
+  strip.appendChild(nt);
+
+  var act = tabs.find(function(t){ return t.active; }) || tabs[0];
+  addr.textContent = act ? act.url : 'about:blank';
+  extCnt.textContent = tabs.length;
+  renderPage(act);
+}
+
+function renderPage(t){
+  if (!t){ cpage.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#c9c0ac;font-weight:700">مفيش تبويبات مفتوحة</div>'; return; }
+  var s = siteOf(t.url);
+  if (s && s.type === 'video'){
+    cpage.innerHTML =
+      '<div class="site-hero" style="background:'+s.bg+'"><div class="big">▶</div>' +
+      '<div><h3>'+esc(s.hero)+'</h3><p>'+esc(s.sub)+'</p></div></div>' +
+      '<div class="vid"><div class="play" title="شغّل الفيديو — بيشتغل كامل جوه الناحية في المحرر كمان"></div></div>';
+  } else if (s){
+    cpage.innerHTML =
+      '<div class="site-hero" style="background:'+s.bg+'"><div class="big">'+s.fav.t+'</div>' +
+      '<div><h3>'+esc(s.hero)+'</h3><p>'+esc(s.sub)+'</p></div></div>' +
+      '<div class="skel"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+  } else {
+    cpage.innerHTML =
+      '<div class="site-hero" style="background:linear-gradient(135deg,#64748b,#334155)"><div class="big">🌐</div>' +
+      '<div><h3>'+esc(host(t.url))+'</h3><p>موقع مفتوح في كروم</p></div></div>' +
+      '<div class="skel"><i></i><i></i><i></i><i></i><i></i></div>';
+  }
+}
+
+/* منيو تبويب جديد */
+function toggleMenu(force){
+  var m = $('addMenu');
+  menuOpen = (force !== undefined) ? force : !menuOpen;
+  if (menuOpen){
+    var box = $('menuItems'); box.innerHTML = '';
+    SITES.forEach(function(s){
+      var el = document.createElement('div');
+      el.className = 'mi';
+      el.innerHTML = '<span class="fav" style="background:'+s.fav.bg+';color:'+(s.fav.c||'#fff')+';'+(s.fav.br?'border:1px solid #ddd;':'')+'">'+s.fav.t+'</span>' +
+        '<span>'+esc(s.title.split('—')[0].trim())+'</span>' +
+        (s.frames ? '<span class="ok">بيشتغل جوه الناحية ✓</span>' : '<span class="warn">هيفتح في كروم ⚠</span>');
+      el.onclick = function(){ addTab(s.url, s.title); toggleMenu(false); };
+      box.appendChild(el);
+    });
+    var r = $('chromeWin').getBoundingClientRect();
+    m.style.top = (strip.offsetTop + strip.offsetHeight + 4) + 'px';
+    m.style.right = '12px';
+    m.classList.add('open');
+  } else { m.classList.remove('open'); }
+}
+document.addEventListener('click', function(e){
+  if (menuOpen && !$('addMenu').contains(e.target) && !e.target.classList.contains('newtab')) toggleMenu(false);
+});
+
+function addTab(url, title){
+  if (!/^https?:/i.test(url)){ toast('اكتب رابط يبدأ بـ https:// زي مواقع كروم'); return; }
+  tabs.forEach(function(t){ t.active = false; });
+  var s = siteOf(url);
+  tabs.push({ id:'t'+(++tid), title: title || (s ? s.title : host(url)), url:url, active:true });
+  log('chrome.tabs.onCreated','تبويب جديد اتفتح: '+host(url));
+  renderChrome(); schedule();
+}
+$('customGo').onclick = function(){
+  var u = $('customUrl').value.trim();
+  if (!u) return;
+  if (!/^https?:/i.test(u)) u = 'https://' + u;
+  addTab(u); $('customUrl').value=''; toggleMenu(false);
+};
+
+/* ============================================================
+   إرسال التبويبات — نفس منطق الإضافة بالظبط
+   ============================================================ */
+function schedule(){
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(function(){ sendTabs('تلقائي بعد 500ms (زي onCreated/onUpdated)'); }, 500);
+}
+function sendTabs(reason){
+  var list = tabs
+    .filter(function(t){ return /^https?:/i.test(t.url); })
+    .map(function(t){ return { id:t.id, title:t.title, url:t.url, active:!!t.active }; });
+  fetch('/api/browser-tabs', {
+    method:'POST', headers:{ 'Content-Type':'application/json' },
+    body: JSON.stringify({ tabs:list })
+  }).then(function(r){ return r.json(); }).then(function(d){
+    if (d && d.ok){
+      log('sendTabs → POST /api/browser-tabs', 'اتبعت ' + d.count + ' تبويب للسيرفر ✓ (' + reason + ')');
+      toast('<span class="g">✓</span> اتبعت ' + d.count + ' تبويب للمحرر — بص على مربع «تبويبات المواقع»');
+      refreshPanel(true);
+    } else { log('sendTabs', 'السيرفر رفض القايمة ✗'); }
+  }).catch(function(){
+    log('sendTabs', 'مفيش اتصال بالسيرفر ✗ (زي ما الإضافة بتعمل لما النت يقفل — بتحاول تاني بعدين)');
+    toast('✗ مفيش اتصال بخدمة التبويبات');
+  });
+}
+$('extBtn').onclick = function(){ log('chrome.action.onClicked','دوسة على أيقونة الإضافة 🧩 = ابعت فورًا'); sendTabs('دوسة الأيقونة'); };
+$('btnSend').onclick = function(){ $('extBtn').click(); };
+$('btnStartup').onclick = function(){ log('chrome.runtime.onStartup','كروم فتح دلوقتي — الإضافة بتبعت القايمة فورًا'); sendTabs('onStartup'); };
+$('btnClear').onclick = function(){
+  tabs = [];
+  log('chrome.tabs.onRemoved','كل التبويبات اتقفلت — القايمة بتبقى فاضية');
+  renderChrome(); schedule();
+};
+
+/* ============================================================
+   مربع «تبويبات المواقع» في المحرر — بيقرا من السيرفر كل ثواني
+   ============================================================ */
+function yEmbed(u){
+  var m = u.match(/[?&]v=([\w-]{6,})/) || u.match(/youtu\.be\/([\w-]{6,})/);
+  return m ? 'https://www.youtube.com/embed/' + m[1] : null;
+}
+function refreshPanel(immediate){
+  fetch('/api/browser-tabs' + (immediate ? '?t=' + Date.now() : ''))
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if (!d || !Array.isArray(d.tabs)) return;
+      var conn = $('connBadge');
+      conn.textContent = 'متصلة بالسيرفر — الخدمة شغالة فعلاً';
+      conn.classList.add('green');
+      var dt = d.updatedAt ? new Date(d.updatedAt) : null;
+      $('lastUpd').textContent = 'آخر تحديث ' + (dt ? dt.toLocaleTimeString('ar-EG') : '—');
+      $('srvCount').textContent = d.tabs.length;
+      var rows = $('srvRows'), empty = $('srvEmpty');
+      rows.innerHTML = '';
+      empty.style.display = d.tabs.length ? 'none' : 'block';
+      d.tabs.forEach(function(t){
+        var f = favOf(t.url);
+        var row = document.createElement('div');
+        row.className = 'row' + (t.active ? '' : '');
+        if (t.active) row.style.background = '#fef9ec';
+        row.innerHTML =
+          '<span class="fav" style="background:'+f.bg+';color:'+(f.c||'#fff')+';'+(f.br?'border:1px solid #ddd;':'')+'">'+f.t+'</span>' +
+          '<span class="meta"><span class="ti">'+esc(t.title||host(t.url))+(t.active?' <span style="color:var(--amber);font-size:10px">● شغال دلوقتي</span>':'')+'</span>' +
+          '<span class="ho">'+esc(host(t.url))+'</span></span>' +
+          '<button class="obtn">الشمال</button><button class="obtn ghost">اليمين</button>';
+        row.querySelector('.obtn').onclick = function(){ openPane('L', t); };
+        row.querySelector('.obtn.ghost').onclick = function(){ openPane('R', t); };
+        rows.appendChild(row);
+      });
+    })
+    .catch(function(){
+      var conn = $('connBadge');
+      conn.textContent = '✗ مفيش اتصال بالسيرفر';
+      conn.classList.remove('green');
+    });
+}
+setInterval(function(){ refreshPanel(false); }, 2500);
+
+/* الناحيتين */
+var paneState = { L:null, R:null };
+function openPane(side, t){
+  var pane = $(side === 'L' ? 'paneL' : 'paneR');
+  var body = pane.querySelector('.pbody');
+  var head = pane.querySelector('.pt');
+  var emb = yEmbed(t.url);
+  paneState[side] = t.url;
+  pane.classList.remove('emptypane');
+  head.textContent = (side==='L'?'الناحية الشمال: ':'الناحية اليمين: ') + (t.title || host(t.url));
+  pane.querySelector('.pOpen').style.display = '';
+  pane.querySelector('.pClose').style.display = '';
+  pane.querySelector('.pOpen').onclick = function(){ window.open(t.url, '_blank'); };
+  pane.querySelector('.pClose').onclick = function(){
+    paneState[side] = null; pane.classList.add('emptypane');
+    body.innerHTML = '<span class="ph">الناحية فاضية — اختار تبويب وضغط «'+(side==='L'?'الشمال':'اليمين')+'»</span>';
+    pane.querySelector('.pOpen').style.display='none'; pane.querySelector('.pClose').style.display='none';
+  };
+  if (emb){
+    body.innerHTML = '';
+    var fr = document.createElement('iframe');
+    fr.src = emb; fr.allow = 'autoplay; fullscreen; encrypted-media';
+    fr.setAttribute('allowfullscreen','true');
+    body.appendChild(fr);
+    log('split-pane','يوتيوب بيتفتح جوه '+(side==='L'?'الشمال':'اليمين')+' بفيديو وصوت ✓');
+  } else {
+    var s = siteOf(t.url);
+    var name = s ? s.hero.split('—')[0].trim() : host(t.url);
+    body.innerHTML =
+      '<div class="blocked"><div class="emo">🔒</div>' +
+      '<p><b>'+esc(name)+'</b> بيمنع العرض جوه صفحات تانية بالحماية بتاعته —<br/>بالظبط زي ما التعليمات بتقول. افتحه كامل في كروم:</p>' +
+      '<button>افتح في كروم ↗</button></div>';
+    body.querySelector('button').onclick = function(){ window.open(t.url, '_blank'); };
+    log('split-pane', host(t.url) + ' محجوب من العرض الداخلي — ظهر زرار «افتح في كروم»');
+  }
+}
+
+/* زرار (+) في مربع التبويبات — فتح رابط مباشرة في ناحية */
+$('panelPlus').onclick = function(){
+  var u = prompt('اكتب الرابط اللي عايز تفتحه في ناحية الانقسام:');
+  if (!u) return;
+  if (!/^https?:/i.test(u)) u = 'https://' + u;
+  openPane('L', { url:u, title:host(u) });
+};
+
+/* ============================================================
+   السجل والتوست
+   ============================================================ */
+var logs = [];
+function log(api, text){
+  logs.unshift({ api:api, text:text, t:new Date().toLocaleTimeString('ar-EG') });
+  if (logs.length > 9) logs.pop();
+  $('logRows').innerHTML = logs.map(function(l){
+    return '<div class="logrow"><span class="api">'+esc(l.api)+'</span><span>'+esc(l.text)+'</span><span style="margin-inline-start:auto;color:var(--muted);font-size:10px">'+l.t+'</span></div>';
+  }).join('');
+}
+var toastTimer = null;
+function toast(html){
+  var t = $('toast'); t.innerHTML = html; t.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 3200);
+}
+
+/* ============================================================
+   التشغيل الأول — زي onStartup بتاع الإضافة بالظبط
+   ============================================================ */
+log('chrome.runtime.onInstalled','الإضافة اشتغلت (وضع المعاينة — من غير تسطيب)');
+renderChrome();
+refreshPanel(false);
+setTimeout(function(){
+  log('chrome.runtime.onStartup','كروم فتح — الإضافة بتبعت قايمة التبويبات فورًا');
+  sendTabs('onStartup — أول ما كروم يفتح');
+}, 900);
+</script>
+</body>
+</html>

@@ -35,4 +35,24 @@ copyInto(
 );
 copyInto(path.join(root, "public"), path.join(standaloneDir, "public"), "public");
 
+/* ⚡ نسخة دايمة بتنجو من إعادة تدوير بيئة التشغيل:
+ * مجلد .next بيتمسح كل ما البيئة بتتجدد، فالمستخدم بيلاقي البرنامج
+ * بيرجع لوضع التطوير البطيء وبيستنى «ساعة». الحل: بعد كل بناء ناجح
+ * بنخزن نسخة من standalone + BUILD_ID في prod-build/ (مجلد عادي
+ * بيتحفظ مع المشروع)، وstart-preview.mjs بيرجّعها تلقائيًا في ثانية
+ * لو لقاها بدل ما يعيد البناء أو يقع في وضع الديف البطيء */
+try {
+  const snapshotDir = path.join(root, "prod-build");
+  fs.rmSync(snapshotDir, { recursive: true, force: true });
+  fs.mkdirSync(snapshotDir, { recursive: true });
+  fs.cpSync(standaloneDir, path.join(snapshotDir, "standalone"), {
+    recursive: true,
+    force: true,
+  });
+  fs.copyFileSync(path.join(root, ".next", "BUILD_ID"), path.join(snapshotDir, "BUILD_ID"));
+  console.log("postbuild: نسخة دايمة اتحفظت في prod-build/ ✓");
+} catch (err) {
+  console.warn(`postbuild: تعذر حفظ النسخة الدايمة (${err.message}) — بنكمّل عادي`);
+}
+
 console.log("postbuild: خلصنا — البرنامج جاهز للتشغيل بـ npm start ✓");
