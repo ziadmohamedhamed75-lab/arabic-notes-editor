@@ -11,7 +11,7 @@
 import {
   AlignmentType,
   Document,
-  Footer,
+  Header,
   ImageRun,
   ImportedXmlComponent,
   LineRuleType,
@@ -638,10 +638,12 @@ export async function exportDocx(
 
   /* توقيع شيك في فوتر كل صفحة Word — نفس جملة الـPDF بالظبط،
    * وبيختفي لو مفتاح التوقيع مقفول من الصفحة الرئيسية (طلب المستخدم) */
-  const signatureFooter = isExportSignatureEnabled()
+  const signatureHeader = isExportSignatureEnabled()
     ? {
-        footers: {
-          default: new Footer({
+        /* التوقيع فوق في الملف مش تحت (طلب المستخدم: «التوقيع لما ينزل في أي كلف
+         * يكون فوق في الملف مش تحت») — Header بدل Footer */
+        headers: {
+          default: new Header({
             children: [
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -684,7 +686,7 @@ export async function exportDocx(
             margin: { top: 1134, right: 1134, bottom: 1134, left: 1134 },
           },
         },
-        ...signatureFooter,
+        ...signatureHeader,
         children,
       },
     ],

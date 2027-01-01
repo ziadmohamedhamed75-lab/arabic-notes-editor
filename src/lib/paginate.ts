@@ -703,9 +703,15 @@ export function buildPdfPages(opts: {
     content.className = "pdf-content";
     inner.appendChild(content);
     page.appendChild(inner);
-    /* سطر التوقيع الشيك تحت في كل صفحة — بييجي في منطقة البادنج السفلي
-     * المحجوزة فعمرك ما هيغطي على الكلام (طلب المستخدم للتوقيع في كل ملف) */
-    if (isExportSignatureEnabled()) page.appendChild(buildSignatureEl("page"));
+    /* سطر التوقيع الشيك فوق في كل صفحة (طلب المستخدم: التوقيع فوق مش تحت) —
+     * في البادنج العلوي المحجوز، والصفحة اللي فيها الترويسة بيترسم تحتها
+     * عشان ما يندهسش معاها — عمرك ما هيغطي على الكلام */
+    if (isExportSignatureEnabled()) {
+      const sig = buildSignatureEl("page");
+      if (pages.length === 0 && withHeader)
+        sig.classList.add("pdf-signature-under-band");
+      page.appendChild(sig);
+    }
     st.appendChild(page);
     pages.push(page);
     const avail = Math.max(140, content.clientHeight - SAFETY);
@@ -1610,9 +1616,13 @@ export async function exportContinuousPdf(
    * الكتابة من أول السطر — الملف بس اللي بياخد هوامش حقيقية) */
   clone.style.paddingLeft = "44px";
   clone.style.paddingRight = "44px";
-  /* ✅ سطر التوقيع الشيك في آخر الملف المتواصل — بيظهر لو المفتاح
-   * مفعّل من الصفحة الرئيسية (طلب المستخدم: التوقيع تحت في أي ملف بينزل) */
-  if (isExportSignatureEnabled()) clone.appendChild(buildSignatureEl("end"));
+  /* ✅ سطر التوقيع الشيك فوق أول الملف المتواصل — مش تحت خالص
+   * (طلب المستخدم: التوقيع فوق في أي ملف بينزل) */
+  if (isExportSignatureEnabled()) {
+    const sigEnd = buildSignatureEl("end");
+    if (clone.firstChild) clone.insertBefore(sigEnd, clone.firstChild);
+    else clone.appendChild(sigEnd);
+  }
   mover.appendChild(clone);
   stage.appendChild(mover);
   document.body.appendChild(stage);

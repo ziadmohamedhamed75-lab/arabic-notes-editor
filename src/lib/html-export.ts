@@ -394,7 +394,7 @@ ${GOOGLE_FONTS_LINK}
     -webkit-backdrop-filter: blur(4px);
     transition: background 0.15s ease, transform 0.12s ease;
   }
-  .bar-btn:hover { background: rgba(255, 255, 255, 0.3); }
+  .bar-btn:hover { background: rgba(255, 255, 255, 0.3); transform: translateY(-1px); }
   .bar-btn:active { transform: scale(0.92); }
   .bar-btn.on {
     background: #ffffff;
@@ -414,6 +414,11 @@ ${GOOGLE_FONTS_LINK}
     background: rgba(255, 255, 255, 0.15);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
+    /* السحب لازم يتتحكم في الخط مش في سكرول الصفحة — إصلاح «بسحب الشريط مش شغال» */
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: pointer;
   }
   .fs-side {
     background: none;
@@ -437,6 +442,8 @@ ${GOOGLE_FONTS_LINK}
     background: rgba(255, 255, 255, 0.35);
     outline: none;
     cursor: pointer;
+    /* سحب الصباع على الشريطة بيتحكم في الخط مباشرة من غير ما يسكرول */
+    touch-action: none;
   }
   #fontRange::-webkit-slider-thumb {
     -webkit-appearance: none;
@@ -467,6 +474,33 @@ ${GOOGLE_FONTS_LINK}
     border-radius: 999px;
     padding: 4px 8px;
     line-height: 1;
+  }
+  /* ====== زرار الرجوع العائم — بيظهر لما الشريط يختفي بالسهم (طلب المستخدم) ====== */
+  body.bar-hidden .reader-bar { display: none; }
+  #barReturn {
+    position: fixed;
+    top: 10px;
+    inset-inline-start: 12px;
+    z-index: 50;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 50%;
+    background: linear-gradient(to left, #6d28d9, #7c3aed 45%, #c026d3);
+    color: #ffffff;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 26px rgba(76, 29, 149, 0.45);
+    cursor: pointer;
+    transition: transform 0.15s ease;
+  }
+  #barReturn:hover { transform: scale(1.06); }
+  body.bar-hidden #barReturn { display: inline-flex; }
+  /* زرار النسخ لما يحصل نسخ ناجح — لفة خضراء سريعة (أداء بسيط شيك) */
+  .bar-btn.copied {
+    background: rgba(34, 197, 94, 0.35);
+    border-color: rgba(134, 239, 172, 0.7);
   }
   /* على الموبايل: الزراير في سطر كامل تحتها بأحجام مريحة للصباع —
    * الشريط كان بينكسر ونص الأيقونات مش باينة (طلب المستخدم) */
@@ -745,7 +779,7 @@ ${GOOGLE_FONTS_LINK}
   }
   /* ====== توقيع المطور بقى بادج فوق في الشريط — مفيش توقيع تحت خالص ====== */
   @media print {
-    .reader-bar, .dt-chip, #fontTip, #readProgress, .pw-gate { display: none !important; }
+    .reader-bar, .dt-chip, #fontTip, #readProgress, .pw-gate, #barReturn { display: none !important; }
     body { background: #fff; }
     .reader-page { border: 0; box-shadow: none; transform: none !important; }
     .reader-wrap { height: auto !important; }
@@ -764,7 +798,7 @@ ${GOOGLE_FONTS_LINK}
     <div class="bar-title">${escapeHtml(title)}</div>
     ${barBadgeHtml}
     <div class="bar-actions">
-      <div class="font-slider-box" dir="ltr">
+      <div class="font-slider-box" dir="ltr" id="fontSliderBox">
         <button type="button" class="fs-side fs-minus" id="fontMinus" aria-label="تصغير الخط" title="صغّر الخط">A-</button>
         <input type="range" id="fontRange" min="10" max="80" step="1" value="19" aria-label="حجم الخط — اسحب الشريطة تكبر وتصغر" />
         <button type="button" class="fs-side fs-plus" id="fontPlus" aria-label="تكبير الخط" title="كبّر الخط">A+</button>
@@ -781,7 +815,17 @@ ${GOOGLE_FONTS_LINK}
         <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       </button>
+      <button type="button" class="bar-btn" id="copyAllBtn" aria-label="نسخ الملخص كله" title="نسخ الملخص كله — نص وصور وجداول — وتلزقه في أي مكان من غير نت">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2.2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+      <button type="button" class="bar-btn" id="barCollapse" aria-label="إخفاء شريط الأدوات" title="اخفي شريط الأدوات للقراءة المريحة — يظهر تاني من السهم الصغير اللي فوق">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+      </button>
     </div>  </header>
+
+  <button type="button" id="barReturn" aria-label="إظهار شريط الأدوات" title="أظهر شريط الأدوات">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+  </button>
 
   ${dtChipHtml}
 
@@ -840,13 +884,14 @@ ${dataScript}
   } catch (e) {}
   var fontTip = document.getElementById("fontTip");
   var fontTipTimer = 0;
-  function showFontTip() {
+  function showTip(msg) {
     if (!fontTip) return;
-    fontTip.textContent = "حجم الخط: " + curFont;
+    fontTip.textContent = msg;
     fontTip.classList.add("show");
     clearTimeout(fontTipTimer);
-    fontTipTimer = setTimeout(function () { fontTip.classList.remove("show"); }, 1100);
+    fontTipTimer = setTimeout(function () { fontTip.classList.remove("show"); }, 1600);
   }
+  function showFontTip() { showTip("حجم الخط: " + curFont); }
   function setFont(n) {
     curFont = Math.min(FONT_MAX, Math.max(FONT_MIN, n));
     root.style.setProperty("--reader-font", curFont + "px");
@@ -870,6 +915,86 @@ ${dataScript}
   document.getElementById("fontMinus").addEventListener("click", function () { setFont(curFont - 1); showFontTip(); });
   /* نبدأ الشريط والبادج على الحجم المحفوظ */
   setFont(curFont);
+
+  /* ====== سحب يدوي قوي على صندوق الخط كله — إصلاح «بسحب الشريط عشان أكبر وأصغر الخط مش شغال»
+   * بيشتغل في أي متصفح حتى لو شريط المتصفح نفسه مش رد — السحب من أي مكان جوه الصندوق
+   * (من غير الأزرار A-/A+ عشان الضغط عليهم يفضل شغال زي ما هو) */
+  var sliderBox = document.getElementById("fontSliderBox");
+  if (sliderBox) {
+    var dragActive = false;
+    var fontFromEvent = function (ev) {
+      var box = sliderBox.getBoundingClientRect();
+      var pad = 12;
+      var x = ev.clientX - box.left;
+      var pct = box.width > pad * 2 ? Math.min(1, Math.max(0, (x - pad) / (box.width - pad * 2))) : 0;
+      setFont(Math.round(FONT_MIN + pct * (FONT_MAX - FONT_MIN)));
+      showFontTip();
+    };
+    sliderBox.addEventListener("pointerdown", function (e) {
+      if (e.target && e.target.closest && e.target.closest(".fs-side")) return;
+      dragActive = true;
+      try { sliderBox.setPointerCapture(e.pointerId); } catch (err) {}
+      fontFromEvent(e);
+      e.preventDefault();
+    });
+    sliderBox.addEventListener("pointermove", function (e) {
+      if (!dragActive) return;
+      fontFromEvent(e);
+      e.preventDefault();
+    });
+    var stopDrag = function () { dragActive = false; };
+    sliderBox.addEventListener("pointerup", stopDrag);
+    sliderBox.addEventListener("pointercancel", stopDrag);
+    sliderBox.addEventListener("lostpointercapture", stopDrag);
+  }
+
+  /* ====== طي وفتح شريط الأدوات بالسهم — للقراءة المريحة من غير لغبطة (طلب المستخدم) ====== */
+  function setBarHidden(hidden) {
+    document.body.classList.toggle("bar-hidden", hidden);
+    try { localStorage.setItem("zr-bar-hidden", hidden ? "1" : "0"); } catch (e) {}
+  }
+  var barCollapse = document.getElementById("barCollapse");
+  var barReturn = document.getElementById("barReturn");
+  if (barCollapse) barCollapse.addEventListener("click", function () { setBarHidden(true); });
+  if (barReturn) barReturn.addEventListener("click", function () { setBarHidden(false); });
+  try { if (localStorage.getItem("zr-bar-hidden") === "1") setBarHidden(true); } catch (e) {}
+
+  /* ====== نسخ الملخص كله بضغطة — نص وصور وجداول مع بعض
+   * Clipboard API بيفهم text/html فالصور المدمجة بتنسخ معاه — ولو المتصفح قديم
+   * بنعمل fallback بتحديد كامل + execCommand (طلب المستخدم: نسخ كل حاجة) ====== */
+  var copyAllBtn = document.getElementById("copyAllBtn");
+  if (copyAllBtn) {
+    var flashCopied = function (ok) {
+      copyAllBtn.classList.toggle("copied", ok);
+      setTimeout(function () { copyAllBtn.classList.remove("copied"); }, 1500);
+      showTip(ok ? "اتنسخ كل حاجة — نص وصور ✅ حط اللي بتحب" : "معرفتش أنسخ دلوقتي — جرب تاني");
+    };
+    var copyLegacy = function () {
+      try {
+        var sel = window.getSelection();
+        var range = document.createRange();
+        range.selectNodeContents(content);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        sel.removeAllRanges();
+        flashCopied(ok);
+      } catch (e) { flashCopied(false); }
+    };
+    copyAllBtn.addEventListener("click", function () {
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          var htmlBlob = new Blob([content.innerHTML], { type: "text/html" });
+          var txtBlob = new Blob([content.innerText || ""], { type: "text/plain" });
+          navigator.clipboard.write([new ClipboardItem({ "text/html": htmlBlob, "text/plain": txtBlob })]).then(
+            function () { flashCopied(true); },
+            function () { copyLegacy(); }
+          );
+        } else { copyLegacy(); }
+      } catch (e) { copyLegacy(); }
+    });
+  }
 
   /* ====== خط تقدم القراءة ====== */
   var progress = document.getElementById("readProgress");

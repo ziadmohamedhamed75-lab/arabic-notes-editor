@@ -51,6 +51,7 @@ import {
   MonitorUp,
   Hand,
   BarChart3,
+  Crosshair,
   Wand2,
 } from "lucide-react";
 import {
@@ -371,6 +372,11 @@ export default function DocEditor() {
   const [screenSupported, setScreenSupported] = useState(false);
   /* عداد مدة البث — يتزامن مع المشرف (طلب المستخدم) */
   const [liveElapsed, setLiveElapsed] = useState(0);
+  /* مؤشر الليزر — المشرف بيشاور والكل شايف النقطة حمراء متوهجة (طلب المستخدم) */
+  const [liveLaserOn, setLiveLaserOn] = useState(false);
+  const [liveLaser, setLiveLaser] = useState<{ x: number; y: number; on: boolean } | null>(null);
+  /* انتهى البث — نافذة سؤال الضيف يحفظ نسخة من المستند؟ (طلب المستخدم) */
+  const [liveEndedAsk, setLiveEndedAsk] = useState<{ title: string; html: string; elapsed: number } | null>(null);
   /* QR تثبيت التطبيق — زرار في القائمة الرئيسية (طلب المستخدم) */
   const [installQrOpen, setInstallQrOpen] = useState(false);
   const [installQrUrl, setInstallQrUrl] = useState("");
@@ -3131,6 +3137,8 @@ export default function DocEditor() {
     setLiveElapsed(0);
     setLivePoll(null);
     setLiveHandUp(false);
+    setLiveLaserOn(false);
+    setLiveLaser(null);
     setLiveInfo({ status: "idle" });
   };
 
@@ -3310,6 +3318,10 @@ export default function DocEditor() {
       const max = area.scrollHeight - area.clientHeight;
       area.scrollTop = max * Math.max(0, Math.min(1, ratio));
     },
+    /* نقطة الليزر جاية من المشرف — نسبة من مقاس المستند (طلب المستخدم) */
+    onLaser: (x: number, y: number, on: boolean) => {
+      setLiveLaser(on ? { x, y, on: true } : null);
+    },
     /* تصويت سريع — بطاقة لايف (طلب المستخدم) */
     onPoll: (poll: LivePoll) => {
       setLivePoll({ ...poll });
@@ -3329,12 +3341,19 @@ export default function DocEditor() {
     onRenameRejected: (reason: string) => {
       toast.error(reason, { duration: 5000 });
     },
-    /* المشرف أنهى البث — إشعار بالمدة الإجمالية (طلب المستخدم) */
+    /* المشرف أنهى البث — إشعار بالمدة الإجمالية + نافذة حفظ نسخة للضيف (طلب المستخدم) */
     onEnded: (ms: number) => {
+      const wasGuest = liveEngineRef.current?.info.role === "guest";
+      // نسخة من آخر محتوى وصل الضيف — بنسمح له يحفظها في «مستنداتي»
+      const html = contentRef.current?.innerHTML ?? "";
+      const t = titleRef.current || "ملخص من البث المباشر";
       resetLiveUi();
       toast.info(`تم إنهاء البث المباشر — المدة الإجمالية: ${fmtLiveDur(ms)}`, {
         duration: 8000,
       });
+      if (wasGuest && html.trim()) {
+        setLiveEndedAsk({ title: t, html, elapsed: ms });
+      }
     },
     onClosed: (reason: string) =>
       toast.info(reason, { duration: 5000 }),
@@ -3385,6 +3404,78 @@ export default function DocEditor() {
     }
     setLiveOpen(false);
   };
+
+  /* ============ مؤشر الليزر للمشرف (طلب المستخدم) ============ */
+  /** تشغيل/إيقاف الليزر — والمشرف لما يقفل بنبلغ كل المتصلين نقطة خالص */
+  const liveToggleLaser = () => {
+    const next = !liveLaserOn;
+    setLiveLaserOn(next);
+    const engine = liveEngineRef.current;
+    if (!next) {
+      setLiveLaser(null);
+      engine?.sendLaser(0, 0, false);
+      toast.info("مؤشر الليزر اتقفل");
+    } else {
+      toast.info("مؤشر الليزر شغال 🔴 — حرك الموس/الصباع فوق المستند وكل المتصلين ه يشوفوا");
+    }
+  };
+
+  /* إرسال مكان الصباع للمشرف — throttled ~18fps عشان الشبكة تفضل خفيفة */
+  useEffect(() => {
+    if (!liveLaserOn) return;
+    const content = contentRef.current;
+    if (!content) return;
+    let last = 0;
+    const onMove = (e: PointerEvent) => {
+      const now = performance.now();
+      if (now - last < 55) return;
+      last = now;
+      const rect = content.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      setLiveLaser({ x, y, on: true });
+      liveEngineRef.current?.sendLaser(x, y, true);
+    };
+    const onLeave = () => {
+      setLiveLaser(null);
+      liveEngineRef.current?.sendLaser(0, 0, false);
+    };
+    content.addEventListener("pointermove", onMove, { passive: true });
+    content.addEventListener("pointerleave", onLeave);
+    return () => {
+      content.removeEventListener("pointermove", onMove);
+      content.removeEventListener("pointerleave", onLeave);
+      liveEngineRef.current?.sendLaser(0, 0, false);
+    };
+  }, [liveLaserOn]);
+
+  /* رسم نقطة الليزر فوق المستند — المشرف (محلي) والضيف (من البث) بنفس النسب.
+   * النقطة بتتحط جوه الورقة نفسها فبتتحرك مع السكرول وتقعد على نفس السطر عند الكل */
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const paper = content.closest(".paper") as HTMLElement | null;
+    if (!paper) return;
+    const show =
+      liveInfo.status === "ready" &&
+      !!liveLaser &&
+      liveLaser.on &&
+      (liveInfo.role === "guest" || liveLaserOn);
+    let dot = paper.querySelector<HTMLElement>(".live-laser-dot");
+    if (!show) {
+      if (dot) dot.remove();
+      return;
+    }
+    if (!dot) {
+      dot = document.createElement("div");
+      dot.className = "live-laser-dot";
+      paper.appendChild(dot);
+    }
+    const cRect = content.getBoundingClientRect();
+    const pRect = paper.getBoundingClientRect();
+    dot.style.left = `${cRect.left - pRect.left + liveLaser.x * cRect.width}px`;
+    dot.style.top = `${cRect.top - pRect.top + liveLaser.y * cRect.height}px`;
+  }, [liveLaser, liveLaserOn, liveInfo.status, liveInfo.role]);
 
   /* ============ صلاحيات المشرف الفردي والجماعي (طلب المستخدم) ============ */
   const liveGrantPerm = (id: string, kind: LivePermKind) => {
@@ -4514,6 +4605,37 @@ export default function DocEditor() {
     refreshDocsList();
     toast.success("مستند جديد جاهز — اكتب براحتك وسميه من القايمة");
   }, [save, resetHistory, refreshBreaks, refreshDocsList]);
+
+  /* رابط مستند محفوظ (?doc=doc-xxx) — جاي من زرار «حفظ في التطبيق» في صفحة
+   * قراءة الـQR: القارئ حفظ نسخة في «مستنداتي» والمحرر بيتفتح عليها مباشرة
+   * عشان يعدل فيها (طلب المستخدم) */
+  const openDocParamRef = useRef(false);
+  useEffect(() => {
+    if (openDocParamRef.current) return;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const docId = sp.get("doc");
+      if (!docId) return;
+      openDocParamRef.current = true;
+      // نظّف الرابط — الريفريش ميفتحش المستند تاني من غير طلب
+      sp.delete("doc");
+      const qs = sp.toString();
+      window.history.replaceState(
+        {},
+        "",
+        window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash
+      );
+      // نستنى لحد ما المحرر يخلص تحميله الأولي وبعدين نفتح المستند المحفوظ
+      const t = setTimeout(() => {
+        openDocById(docId);
+        toast.success("الملخص اتحفظ في «مستنداتي» واتفتح هنا — عدّل براحتك ✅");
+      }, 700);
+      return () => clearTimeout(t);
+    } catch {
+      /* تجاهل — الرابط مش هيمنع البرنامج من الشغل */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openDocById]);
 
   /** تعديل اسم مستند من القايمة — لو الحالي بيتغير معاه العنوان اللي فوق كمان */
   const renameDocAction = useCallback(
@@ -6374,6 +6496,19 @@ export default function DocEditor() {
               <MonitorUp className="h-4 w-4" />
             </button>
           )}
+          {/* مؤشر الليزر — للمشرف بس (طلب المستخدم) */}
+          {liveInfo.role === "host" && (
+            <button
+              type="button"
+              className="live-fab-ic live-fab-laser"
+              data-on={liveLaserOn ? "1" : undefined}
+              title={liveLaserOn ? "إيقاف مؤشر الليزر" : "مؤشر الليزر 🔴 — حرك الصباع على المستند وهم يشوفوا"}
+              aria-label="مؤشر الليزر"
+              onClick={liveToggleLaser}
+            >
+              <Crosshair className="h-4 w-4" />
+            </button>
+          )}
           {/* رسالة خاصة — للضيف (طلب المستخدم) */}
           {liveInfo.role === "guest" && (
             <>
@@ -6418,8 +6553,61 @@ export default function DocEditor() {
             )}
           </button>
           <button type="button" className="live-fab-stop" onClick={liveOnLeave}>
-            {liveInfo.role === "host" ? "إنهاء البث" : "خروج من الغرفة"}
+            <X className="live-fab-stop-x h-4 w-4" aria-hidden="true" />
+            <span className="live-fab-stop-txt">
+              {liveInfo.role === "host" ? "إنهاء البث" : "خروج من الغرفة"}
+            </span>
           </button>
+        </div>
+      )}
+
+      {/* نافذة انتهى البث — الضيف يختار يحفظ نسخة من المستند في «مستنداتي» (طلب المستخدم) */}
+      {liveEndedAsk && (
+        <div className="live-ended-overlay" onClick={() => setLiveEndedAsk(null)}>
+          <div
+            className="live-ended-card"
+            dir="rtl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="انتهى البث المباشر"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="live-ended-ic" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="6" width="15" height="12" rx="2.5" /><path d="M22 8.5v7l-4.5-3.5 4.5-3.5z" /></svg>
+            </span>
+            <b className="live-ended-title">انتهى البث المباشر</b>
+            <p className="live-ended-sub">
+              المدة الإجمالية: <b dir="ltr">{fmtLiveDur(liveEndedAsk.elapsed)}</b> — هل تريد حفظ
+              نسخة من هذا المستند في قائمة مستنداتك؟
+            </p>
+            <div className="live-ended-btns">
+              <button
+                type="button"
+                className="live-ended-save"
+                onClick={() => {
+                  const id = newId();
+                  saveDoc({
+                    id,
+                    title: liveEndedAsk.title || "ملخص من البث المباشر",
+                    html: liveEndedAsk.html,
+                    updatedAt: Date.now(),
+                    createdAt: Date.now(),
+                  });
+                  toast.success("اتحفظت النسخة في «مستنداتي» ✅ — تقدر تفتحها وتعدل فيها في أي وقت");
+                  setLiveEndedAsk(null);
+                }}
+              >
+                حفظ نسخة
+              </button>
+              <button
+                type="button"
+                className="live-ended-skip"
+                onClick={() => setLiveEndedAsk(null)}
+              >
+                لا، شكرًا
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -6543,6 +6731,8 @@ export default function DocEditor() {
         screenActive={liveScreenActive}
         screenSupported={screenSupported}
         onToggleScreen={() => void liveToggleScreen()}
+        laserOn={liveLaserOn}
+        onToggleLaser={liveToggleLaser}
       />
 
       {/* hidden inputs — رفع أي ملف مهما كان (طلب المستخدم): PDF وصور وWord

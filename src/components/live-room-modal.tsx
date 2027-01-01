@@ -44,6 +44,7 @@ import {
   Clock,
   Hand,
   BarChart3,
+  Crosshair,
   VolumeX,
   Volume2,
 } from "lucide-react";
@@ -126,6 +127,9 @@ interface Props {
   screenActive: boolean;
   screenSupported: boolean;
   onToggleScreen: () => void;
+  /* مؤشر الليزر — للمشرف بس (طلب المستخدم) */
+  laserOn: boolean;
+  onToggleLaser: () => void;
 }
 
 type Panel = "home" | "auth" | "create" | "join";
@@ -172,6 +176,8 @@ export default function LiveRoomModal({
   screenActive,
   screenSupported,
   onToggleScreen,
+  laserOn,
+  onToggleLaser,
 }: Props) {
   const [panel, setPanel] = useState<Panel>("home");
   const [codeInput, setCodeInput] = useState("");
@@ -190,6 +196,9 @@ export default function LiveRoomModal({
   const [pollOpt2, setPollOpt2] = useState("ناخد بريك");
   /* تغيير الاسم أثناء البث (طلب المستخدم) */
   const [renameInput, setRenameInput] = useState(myName);
+  /* QR دخول الغرفة — امسحه بكاميرا الموبايل ويدخلك فورًا (طلب المستخدم) */
+  const [roomQr, setRoomQr] = useState("");
+  const [qrBig, setQrBig] = useState(false);
   const chatListRef = useRef<HTMLDivElement>(null);
 
   /* فتح المودال من رابط مباشر (؟room=48291) → شاشة الانضمام والكود متعبى */
@@ -266,6 +275,33 @@ export default function LiveRoomModal({
   useEffect(() => {
     setRenameInput(myName);
   }, [myName]);
+
+  /* توليد QR دخول الغرفة — رابط مباشر ديناميكي على الدومين الحالي
+   * (${window.location.origin}/?room=CODE) — أي حد يمسحه يدخلك الغرفة فورًا */
+  useEffect(() => {
+    if (!open || info.role !== "host" || !info.code) {
+      setRoomQr("");
+      return;
+    }
+    let alive = true;
+    void (async () => {
+      try {
+        const QR = await import("qrcode");
+        const url = await QR.toDataURL(roomLink(info.code ?? ""), {
+          width: 320,
+          margin: 1,
+          errorCorrectionLevel: "M",
+          color: { dark: "#4c1d95", light: "#ffffff" },
+        });
+        if (alive) setRoomQr(url);
+      } catch {
+        if (alive) setRoomQr("");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [open, info.role, info.code]);
 
   if (!open) return null;
 
@@ -499,6 +535,29 @@ export default function LiveRoomModal({
                   <span className="live-link" dir="ltr">
                     {roomLink(info.code ?? "")}
                   </span>
+
+                  {/* ===== QR دخول الغرفة — امسحه ويدخلك فورًا من غير ما تكتب الكود (طلب المستخدم) ===== */}
+                  {roomQr && (
+                    <div className="live-qr-box" data-big={qrBig || undefined}>
+                      <img className="live-qr-img" src={roomQr} alt="QR دخول الغرفة المباشرة" />
+                      <span className="live-qr-label">
+                        امسح الكود بكاميرا الموبايل — البرنامج هيفتح وهيدخلك الغرفة فورًا من غير ما تكتب الكود
+                      </span>
+                      <div className="live-qr-actions">
+                        <button type="button" className="live-qr-btn" onClick={() => setQrBig((v) => !v)}>
+                          {qrBig ? "تصغير" : "تكبير"}
+                        </button>
+                        <a
+                          className="live-qr-btn"
+                          href={roomQr}
+                          download={`live-room-${info.code}.png`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          تحميل الصورة
+                        </a>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="live-stats">
@@ -567,6 +626,19 @@ export default function LiveRoomModal({
                     {screenActive ? "إيقاف مشاركة الشاشة" : "مشاركة الشاشة 🖥️"}
                   </button>
                 )}
+
+                {/* ===== مؤشر الليزر — المشرف بيشاور على السطور وكل المتصلين شايفين النقطة (طلب المستخدم) ===== */}
+                <button
+                  type="button"
+                  className="live-laser-btn"
+                  data-on={laserOn || undefined}
+                  onClick={onToggleLaser}
+                >
+                  <Crosshair className="h-4 w-4" />
+                  {laserOn
+                    ? "إيقاف مؤشر الليزر 🔴"
+                    : "مؤشر الليزر — أشاور على السطور والقوانين وهم يشوفوا"}
+                </button>
 
                 {/* ===== صلاحيات المشرف على الكل — سويتشات (طلب المستخدم) ===== */}
                 <div className="live-people">
@@ -1038,6 +1110,32 @@ export default function LiveRoomModal({
                     ? "المشرف فتحلك الكتابة — اكتب عادي والكل يشوفك"
                     : "وضع مشاهدة واستماع — والمشرف هو اللي بيدي الإذن"}
                 </span>
+              </div>
+            </div>
+
+            {/* ===== اللي جوه اللايف — أسماء المتصلين كلهم بنقط حضورهم (طلب المستخدم) ===== */}
+            <div className="live-members-chips">
+              <span className="live-people-title-sm">
+                <Users className="h-3.5 w-3.5" />
+                اللي جوه اللايف ({members.length})
+              </span>
+              <div className="live-chips">
+                {members.map((m) => (
+                  <span
+                    className="live-chip"
+                    key={m.id}
+                    data-gone={m.presence === "gone" ? "1" : undefined}
+                  >
+                    <span
+                      className="live-presence"
+                      data-p={m.presence ?? "active"}
+                      title={presenceLabel(m.presence)}
+                      aria-label={presenceLabel(m.presence)}
+                    />
+                    {m.name}
+                    {m.host && <b className="live-chip-admin">— المشرف</b>}
+                  </span>
+                ))}
               </div>
             </div>
 

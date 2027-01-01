@@ -162,6 +162,7 @@ export const ADMIN_PASSWORD = "12345";
 /* ---------- رسايل القناة ---------- */
 type WireMsg =
   | { t: "scroll"; ratio: number }
+  | { t: "laser"; x: number; y: number; on: boolean }
   | { t: "hand"; up: boolean }
   | { t: "rename"; name: string }
   | { t: "rename_rejected"; reason: string }
@@ -363,6 +364,8 @@ export interface LiveEngineEvents {
   onStreamEnded?: (uid: string) => void;
   /** مزامنة التمرير جاية من المشرف — المحرر بيتحرك لنفس المكان (طلب المستخدم) */
   onScrollSync?: (ratio: number) => void;
+  /** نقطة الليزر جاية من المشرف — نسبة من مقاس المستند (0-1) (طلب المستخدم) */
+  onLaser?: (x: number, y: number, on: boolean) => void;
   /** تصويت سريع جديد من المشرف (طلب المستخدم) */
   onPoll?: (poll: LivePoll) => void;
   /** تحديث نتايج التصويت لايف (طلب المستخدم) */
@@ -1014,6 +1017,11 @@ export class LiveRoomEngine {
             this.events.onScrollSync?.(msg.ratio);
             return;
           }
+          if (msg.t === "laser") {
+            // نقطة الليزر — بتظهر فوق المستند عند كل المتصلين (طلب المستخدم)
+            this.events.onLaser?.(msg.x, msg.y, msg.on);
+            return;
+          }
           if (msg.t === "rename_rejected") {
             this.events.onRenameRejected?.(msg.reason || "تغيير الاسم مرفوض");
             return;
@@ -1316,6 +1324,22 @@ export class LiveRoomEngine {
     if (this.role !== "host" || this.destroyed) return;
     const r = Math.max(0, Math.min(1, ratio));
     this.forEachConn((c) => this.safeSend(c, { t: "scroll", ratio: r }));
+  }
+
+  /* ============ مؤشر الليزر للمشرف (طلب المستخدم) ============ */
+
+  /** المشرف بيبعت مكان صباعه/الموس فوق المستند بنسب (0..1) —
+   * نقطة حمراء متوهجة بتظهر عند كل المتصلين في نفس المكان بالظبط */
+  sendLaser(x: number, y: number, on: boolean) {
+    if (this.role !== "host" || this.destroyed) return;
+    this.forEachConn((c) =>
+      this.safeSend(c, {
+        t: "laser",
+        x: Math.max(0, Math.min(1, x)),
+        y: Math.max(0, Math.min(1, y)),
+        on,
+      })
+    );
   }
 
   /* ============ شات الغرفة العام (طلب المستخدم) ============ */
